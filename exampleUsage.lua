@@ -1,6 +1,13 @@
-local bodyGen = require("lib.humanBodyInjuryGenerator")
+local injuryGenerator = require("lib.humanBodyInjuryGenerator")
 
-local human = bodyGen.getHumanBody()
-human.causeInjuries()
+local human = injuryGenerator.getHumanBody({
+  profile = "extended",
+  injuryChance = 0.2,
+})
 
-print(human.getPrettyMedicalReport("Lt. John Doe"))
+human:causeInjuries({ maxInjuries = 4 })
+
+print(human:getPrettyMedicalReport("Lt. John Doe", {
+  includeIds = true,
+  width = 100,
+}))
