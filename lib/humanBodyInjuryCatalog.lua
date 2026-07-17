@@ -1,5 +1,5 @@
-local function injury(name, severity, weight, fatal, bleeding, shellshocked, pain)
-  return {
+local function injury(name, severity, weight, fatal, bleeding, shellshocked, pain, details)
+  local record = {
     name = name,
     severity = severity,
     weight = weight,
@@ -8,6 +8,12 @@ local function injury(name, severity, weight, fatal, bleeding, shellshocked, pai
     shellshocked = shellshocked,
     pain = pain,
   }
+  if details then
+    for key, value in pairs(details) do
+      record[key] = value
+    end
+  end
+  return record
 end
 
 local i = injury
@@ -72,6 +78,66 @@ local catalog = {
       i("skull fracture", "critical", 1, 0.2, 0.5, 0.5, true),
       i("traumatic brain injury", "critical", 1, 0.4, 0.4, true, true),
       i("penetrating head trauma", "critical", 0.5, 0.85, true, true, true),
+      i("corneal abrasion", "minor", 3, false, false, false, true),
+      i("nasal fracture", "moderate", 2.5, false, 0.5, 0.2, true),
+      i("dental avulsion", "moderate", 2, false, 0.4, 0.2, true),
+      i("orbital fracture", "severe", 1.3, 0.02, 0.4, 0.5, true),
+      i("mandibular fracture", "severe", 1.3, 0.03, 0.5, 0.5, true),
+      i(
+        "epidural hematoma",
+        "critical",
+        0.7,
+        0.35,
+        0.2,
+        true,
+        true,
+        { consciousnessImpact = 0.65 }
+      ),
+      i("subdural hematoma", "critical", 0.7, 0.45, 0.2, true, true, { consciousnessImpact = 0.7 }),
+      i(
+        "diffuse axonal injury",
+        "critical",
+        0.45,
+        0.55,
+        false,
+        true,
+        0.5,
+        { consciousnessImpact = 0.9 }
+      ),
+      i(
+        "cerebral edema",
+        "critical",
+        0.55,
+        0.45,
+        false,
+        true,
+        true,
+        { consciousnessImpact = 0.75 }
+      ),
+      i("open skull fracture", "critical", 0.5, 0.5, true, true, true),
+      i(
+        "gunshot wound to the head",
+        "critical",
+        0.22,
+        0.9,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i("blast eardrum rupture", "moderate", 1.4, false, 0.2, true, true, { category = "blast" }),
+      i("facial flash burn", "moderate", 1.2, false, false, true, true, { category = "burn" }),
+      i(
+        "chemical eye injury",
+        "severe",
+        0.8,
+        false,
+        false,
+        true,
+        true,
+        { category = "chemical", functionLoss = 0.6 }
+      ),
+      i("electrical scalp burn", "severe", 0.6, 0.08, 0.2, true, true, { category = "electrical" }),
     },
 
     neck = {
@@ -85,6 +151,129 @@ local catalog = {
       i("spinal cord injury", "critical", 0.8, 0.35, 0.2, true, true),
       i("vascular injury", "critical", 0.7, true, true, true, true),
       i("decapitation", "critical", 0.1, true, true, true, true),
+      i("superficial laceration", "minor", 4, false, 0.5, false, true),
+      i("cervical muscle strain", "moderate", 3, false, false, 0.2, true),
+      i(
+        "laryngeal fracture",
+        "severe",
+        1.2,
+        0.12,
+        0.4,
+        true,
+        true,
+        { respiratoryImpact = 0.45, airwayRisk = 0.6 }
+      ),
+      i(
+        "hyoid fracture",
+        "severe",
+        0.8,
+        0.08,
+        0.4,
+        true,
+        true,
+        { respiratoryImpact = 0.35, airwayRisk = 0.5 }
+      ),
+      i(
+        "traumatic airway swelling",
+        "critical",
+        0.7,
+        0.35,
+        false,
+        true,
+        true,
+        { category = "respiratory", respiratoryImpact = 0.65, airwayRisk = 0.9 }
+      ),
+      i(
+        "carotid artery dissection",
+        "critical",
+        0.5,
+        0.55,
+        true,
+        true,
+        true,
+        { category = "vascular", bleedingRate = 85 }
+      ),
+      i(
+        "jugular vein laceration",
+        "critical",
+        0.45,
+        0.7,
+        true,
+        true,
+        true,
+        { category = "vascular", bleedingRate = 110 }
+      ),
+      i(
+        "esophageal perforation",
+        "critical",
+        0.45,
+        0.35,
+        0.5,
+        true,
+        true,
+        { category = "organ", infectionRisk = 0.8 }
+      ),
+      i("penetrating neck wound", "critical", 0.55, 0.65, true, true, true),
+      i(
+        "gunshot wound to the neck",
+        "critical",
+        0.25,
+        0.8,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i(
+        "blast airway injury",
+        "critical",
+        0.35,
+        0.5,
+        0.5,
+        true,
+        true,
+        { category = "blast", respiratoryImpact = 0.7 }
+      ),
+      i(
+        "thermal airway burn",
+        "critical",
+        0.35,
+        0.5,
+        false,
+        true,
+        true,
+        { category = "burn", respiratoryImpact = 0.75, airwayRisk = 0.9 }
+      ),
+      i(
+        "chemical airway burn",
+        "critical",
+        0.3,
+        0.5,
+        false,
+        true,
+        true,
+        { category = "chemical", respiratoryImpact = 0.8, airwayRisk = 0.9 }
+      ),
+      i(
+        "brachial plexus injury",
+        "severe",
+        0.8,
+        false,
+        false,
+        0.5,
+        true,
+        { category = "neurological", functionLoss = 0.65 }
+      ),
+      i(
+        "complete cervical cord transection",
+        "critical",
+        0.15,
+        0.95,
+        false,
+        true,
+        true,
+        { category = "neurological", functionLoss = 1, consciousnessImpact = 0.4 }
+      ),
     },
 
     shoulder = {
@@ -99,6 +288,75 @@ local catalog = {
       i("Hill Sachs lesion", "severe", 1, false, false, 0.3, true),
       i("humerus fracture", "severe", 1, false, 0.5, 0.5, true),
       i("scapular fracture", "severe", 1, false, false, 0.3, true),
+      i("deltoid strain", "minor", 4, false, false, false, 0.5),
+      i("shoulder sprain", "moderate", 3, false, false, 0.2, true),
+      i("glenoid labral tear", "moderate", 2, false, false, 0.2, true),
+      i("proximal biceps tendon rupture", "severe", 1.2, false, 0.2, 0.3, true),
+      i("glenoid fracture", "severe", 1.1, false, 0.3, 0.4, true),
+      i("proximal humerus fracture", "severe", 1.1, false, 0.4, 0.4, true),
+      i("open clavicle fracture", "critical", 0.5, 0.08, true, true, true),
+      i("shoulder crush injury", "critical", 0.45, 0.12, 0.8, true, true),
+      i(
+        "axillary artery injury",
+        "critical",
+        0.35,
+        0.55,
+        true,
+        true,
+        true,
+        { category = "vascular", bleedingRate = 95 }
+      ),
+      i(
+        "brachial plexus avulsion",
+        "severe",
+        0.5,
+        false,
+        0.3,
+        true,
+        true,
+        { category = "neurological", functionLoss = 0.85 }
+      ),
+      i("penetrating shoulder wound", "severe", 0.7, 0.08, true, 0.5, true),
+      i(
+        "gunshot wound to the shoulder",
+        "critical",
+        0.35,
+        0.2,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i(
+        "shrapnel wound to the shoulder",
+        "severe",
+        0.5,
+        0.08,
+        true,
+        true,
+        true,
+        { category = "blast" }
+      ),
+      i(
+        "partial-thickness shoulder burn",
+        "moderate",
+        0.8,
+        false,
+        0.2,
+        0.3,
+        true,
+        { category = "burn" }
+      ),
+      i(
+        "full-thickness shoulder burn",
+        "severe",
+        0.4,
+        0.05,
+        0.3,
+        true,
+        true,
+        { category = "burn" }
+      ),
     },
 
     arm = {
@@ -114,6 +372,84 @@ local catalog = {
       i("severe deep cut", "severe", 1.5, false, true, 0.5, true),
       i("compound fracture", "critical", 0.8, 0.05, true, true, true),
       i("traumatic amputation", "critical", 0.2, 0.55, true, true, true),
+      i("forearm laceration", "moderate", 3, false, true, 0.2, true),
+      i("radial fracture", "severe", 1.6, false, 0.4, 0.4, true),
+      i("ulnar fracture", "severe", 1.6, false, 0.4, 0.4, true),
+      i("both-bone forearm fracture", "critical", 0.7, 0.04, 0.7, 0.7, true),
+      i("elbow dislocation", "severe", 1.2, false, 0.2, 0.4, true),
+      i(
+        "forearm compartment syndrome",
+        "critical",
+        0.5,
+        0.12,
+        false,
+        true,
+        true,
+        { category = "crush", functionLoss = 0.85 }
+      ),
+      i(
+        "brachial artery laceration",
+        "critical",
+        0.35,
+        0.6,
+        true,
+        true,
+        true,
+        { category = "vascular", bleedingRate = 105 }
+      ),
+      i(
+        "radial nerve injury",
+        "severe",
+        0.7,
+        false,
+        0.2,
+        0.5,
+        true,
+        { category = "neurological", functionLoss = 0.7 }
+      ),
+      i("forearm tendon laceration", "severe", 0.8, false, true, 0.3, true),
+      i("penetrating arm wound", "severe", 0.9, 0.06, true, 0.6, true),
+      i(
+        "gunshot wound to the arm",
+        "critical",
+        0.45,
+        0.18,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i(
+        "shrapnel wound to the arm",
+        "severe",
+        0.65,
+        0.06,
+        true,
+        true,
+        true,
+        { category = "blast" }
+      ),
+      i(
+        "arm degloving injury",
+        "critical",
+        0.3,
+        0.12,
+        true,
+        true,
+        true,
+        { category = "laceration", infectionRisk = 0.65 }
+      ),
+      i(
+        "partial-thickness arm burn",
+        "moderate",
+        0.8,
+        false,
+        0.2,
+        0.3,
+        true,
+        { category = "burn" }
+      ),
+      i("full-thickness arm burn", "severe", 0.4, 0.04, 0.3, true, true, { category = "burn" }),
     },
 
     hand = {
@@ -127,6 +463,75 @@ local catalog = {
       i("crush injury", "severe", 1, false, 0.7, 0.5, true),
       i("finger amputation", "critical", 0.4, 0.08, true, true, true),
       i("hand amputation", "critical", 0.1, 0.45, true, true, true),
+      i("palm laceration", "moderate", 3, false, true, 0.2, true),
+      i("nail-bed injury", "minor", 3, false, 0.4, false, true),
+      i("phalangeal fracture", "moderate", 2.2, false, 0.3, 0.2, true),
+      i("scaphoid fracture", "severe", 1.2, false, 0.2, 0.3, true),
+      i("wrist dislocation", "severe", 0.9, false, 0.2, 0.4, true),
+      i("flexor tendon laceration", "severe", 0.8, false, true, 0.3, true, { functionLoss = 0.75 }),
+      i(
+        "digital nerve injury",
+        "severe",
+        0.6,
+        false,
+        0.4,
+        0.5,
+        true,
+        { category = "neurological", functionLoss = 0.65 }
+      ),
+      i("hand degloving injury", "critical", 0.3, 0.1, true, true, true, { infectionRisk = 0.7 }),
+      i("penetrating palm wound", "severe", 0.8, 0.03, true, 0.5, true),
+      i(
+        "gunshot wound to the hand",
+        "critical",
+        0.3,
+        0.1,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i(
+        "shrapnel wound to the hand",
+        "severe",
+        0.5,
+        0.04,
+        true,
+        true,
+        true,
+        { category = "blast" }
+      ),
+      i(
+        "electrical contact burn",
+        "severe",
+        0.4,
+        0.08,
+        0.2,
+        true,
+        true,
+        { category = "electrical" }
+      ),
+      i("chemical hand burn", "severe", 0.4, false, 0.2, true, true, { category = "chemical" }),
+      i(
+        "partial-thickness hand burn",
+        "moderate",
+        0.7,
+        false,
+        0.2,
+        0.3,
+        true,
+        { category = "burn" }
+      ),
+      i(
+        "full-thickness hand burn",
+        "severe",
+        0.35,
+        0.04,
+        0.3,
+        true,
+        true,
+        { category = "burn", functionLoss = 0.8 }
+      ),
     },
 
     torso = {
@@ -146,6 +551,208 @@ local catalog = {
       i("critical organ damage", "critical", 0.5, true, true, true, true),
       i("spinal injury", "severe", 1, 0.1, false, 0.5, true),
       i("penetrating torso wound", "critical", 0.5, 0.65, true, true, true),
+      i("chest wall abrasion", "minor", 4, false, 0.3, false, 0.5),
+      i("sternal fracture", "severe", 1.2, 0.04, 0.3, 0.5, true),
+      i(
+        "lung contusion",
+        "severe",
+        1.3,
+        0.08,
+        0.3,
+        0.7,
+        true,
+        { category = "respiratory", respiratoryImpact = 0.35 }
+      ),
+      i(
+        "simple pneumothorax",
+        "severe",
+        1.1,
+        0.12,
+        false,
+        0.6,
+        true,
+        { category = "respiratory", respiratoryImpact = 0.45 }
+      ),
+      i(
+        "tension pneumothorax",
+        "critical",
+        0.55,
+        0.65,
+        false,
+        true,
+        true,
+        { category = "respiratory", respiratoryImpact = 0.85 }
+      ),
+      i(
+        "massive hemothorax",
+        "critical",
+        0.45,
+        0.7,
+        true,
+        true,
+        true,
+        { category = "respiratory", bleedingRate = 100, respiratoryImpact = 0.65 }
+      ),
+      i(
+        "aortic injury",
+        "critical",
+        0.18,
+        0.92,
+        true,
+        true,
+        true,
+        { category = "vascular", bleedingRate = 150 }
+      ),
+      i(
+        "cardiac tamponade",
+        "critical",
+        0.3,
+        0.75,
+        0.5,
+        true,
+        true,
+        { category = "cardiac", consciousnessImpact = 0.55 }
+      ),
+      i(
+        "diaphragm rupture",
+        "critical",
+        0.4,
+        0.45,
+        0.5,
+        true,
+        true,
+        { category = "organ", respiratoryImpact = 0.55 }
+      ),
+      i(
+        "splenic laceration",
+        "critical",
+        0.45,
+        0.55,
+        true,
+        true,
+        true,
+        { category = "organ", bleedingRate = 80 }
+      ),
+      i(
+        "liver laceration",
+        "critical",
+        0.45,
+        0.6,
+        true,
+        true,
+        true,
+        { category = "organ", bleedingRate = 85 }
+      ),
+      i(
+        "kidney laceration",
+        "severe",
+        0.65,
+        0.18,
+        true,
+        0.7,
+        true,
+        { category = "organ", bleedingRate = 35 }
+      ),
+      i(
+        "bowel perforation",
+        "critical",
+        0.4,
+        0.3,
+        0.6,
+        true,
+        true,
+        { category = "organ", infectionRisk = 0.85 }
+      ),
+      i(
+        "abdominal evisceration",
+        "critical",
+        0.25,
+        0.5,
+        true,
+        true,
+        true,
+        { category = "organ", infectionRisk = 0.9 }
+      ),
+      i(
+        "open chest wound",
+        "critical",
+        0.4,
+        0.45,
+        true,
+        true,
+        true,
+        { category = "penetrating", respiratoryImpact = 0.6 }
+      ),
+      i(
+        "gunshot wound to the chest",
+        "critical",
+        0.28,
+        0.72,
+        true,
+        true,
+        true,
+        { category = "ballistic", respiratoryImpact = 0.55 }
+      ),
+      i(
+        "gunshot wound to the abdomen",
+        "critical",
+        0.28,
+        0.65,
+        true,
+        true,
+        true,
+        { category = "ballistic", infectionRisk = 0.65 }
+      ),
+      i(
+        "blast lung injury",
+        "critical",
+        0.28,
+        0.65,
+        0.5,
+        true,
+        true,
+        { category = "blast", respiratoryImpact = 0.85 }
+      ),
+      i(
+        "shrapnel wound to the torso",
+        "critical",
+        0.38,
+        0.45,
+        true,
+        true,
+        true,
+        { category = "blast" }
+      ),
+      i(
+        "full-thickness torso burn",
+        "critical",
+        0.3,
+        0.25,
+        0.3,
+        true,
+        true,
+        { category = "burn", respiratoryImpact = 0.15 }
+      ),
+      i(
+        "electrical cardiac injury",
+        "critical",
+        0.2,
+        0.55,
+        false,
+        true,
+        true,
+        { category = "electrical", consciousnessImpact = 0.6 }
+      ),
+      i(
+        "chemical chest burn",
+        "severe",
+        0.35,
+        0.05,
+        0.2,
+        true,
+        true,
+        { category = "chemical", infectionRisk = 0.55 }
+      ),
     },
 
     pelvis = {
@@ -157,6 +764,93 @@ local catalog = {
       i("open pelvic fracture", "critical", 0.7, 0.35, true, true, true),
       i("pelvic vascular injury", "critical", 0.5, 0.75, true, true, true),
       i("pelvic crush injury", "critical", 0.4, 0.6, true, true, true),
+      i("pelvic contusion", "moderate", 3, false, 0.2, 0.3, true),
+      i("sacroiliac sprain", "moderate", 2.5, false, false, 0.2, true),
+      i("acetabular fracture", "severe", 1.2, 0.05, 0.3, 0.5, true),
+      i("sacral fracture", "severe", 1.1, 0.06, 0.3, 0.6, true),
+      i(
+        "pelvic ring disruption",
+        "critical",
+        0.55,
+        0.35,
+        true,
+        true,
+        true,
+        { bleedingRate = 75, functionLoss = 0.9 }
+      ),
+      i("femoral neck fracture", "severe", 1, 0.05, 0.4, 0.5, true),
+      i(
+        "urethral injury",
+        "severe",
+        0.7,
+        0.08,
+        true,
+        0.6,
+        true,
+        { category = "organ", infectionRisk = 0.5 }
+      ),
+      i(
+        "rectal perforation",
+        "critical",
+        0.35,
+        0.25,
+        0.6,
+        true,
+        true,
+        { category = "organ", infectionRisk = 0.9 }
+      ),
+      i(
+        "lumbosacral plexus injury",
+        "severe",
+        0.55,
+        false,
+        0.2,
+        true,
+        true,
+        { category = "neurological", functionLoss = 0.75 }
+      ),
+      i("penetrating pelvic wound", "critical", 0.5, 0.4, true, true, true),
+      i(
+        "gunshot wound to the pelvis",
+        "critical",
+        0.28,
+        0.55,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i(
+        "shrapnel wound to the pelvis",
+        "critical",
+        0.35,
+        0.38,
+        true,
+        true,
+        true,
+        { category = "blast" }
+      ),
+      i(
+        "pelvic degloving injury",
+        "critical",
+        0.2,
+        0.25,
+        true,
+        true,
+        true,
+        { infectionRisk = 0.8 }
+      ),
+      i(
+        "partial-thickness pelvic burn",
+        "moderate",
+        0.6,
+        false,
+        0.2,
+        0.3,
+        true,
+        { category = "burn" }
+      ),
+      i("full-thickness pelvic burn", "severe", 0.3, 0.05, 0.3, true, true, { category = "burn" }),
     },
 
     leg = {
@@ -172,6 +866,66 @@ local catalog = {
       i("severe deep cut", "severe", 1.5, false, true, 0.5, true),
       i("compound fracture", "critical", 0.8, 0.08, true, true, true),
       i("traumatic amputation", "critical", 0.2, 0.65, true, true, true),
+      i("knee sprain", "moderate", 3.5, false, false, 0.2, true),
+      i("meniscal tear", "moderate", 2.2, false, false, 0.2, true),
+      i("anterior cruciate ligament tear", "severe", 1.2, false, 0.2, 0.4, true),
+      i("patellar dislocation", "severe", 1.1, false, 0.2, 0.4, true),
+      i(
+        "femoral shaft fracture",
+        "critical",
+        0.7,
+        0.14,
+        0.8,
+        0.7,
+        true,
+        { bleedingRate = 55, functionLoss = 0.95 }
+      ),
+      i("tibial plateau fracture", "severe", 0.9, 0.04, 0.5, 0.5, true),
+      i("tibia and fibula fracture", "critical", 0.65, 0.08, 0.8, 0.7, true),
+      i(
+        "lower-leg compartment syndrome",
+        "critical",
+        0.45,
+        0.12,
+        false,
+        true,
+        true,
+        { category = "crush", functionLoss = 0.9 }
+      ),
+      i(
+        "femoral artery laceration",
+        "critical",
+        0.3,
+        0.7,
+        true,
+        true,
+        true,
+        { category = "vascular", bleedingRate = 125 }
+      ),
+      i(
+        "sciatic nerve injury",
+        "severe",
+        0.6,
+        false,
+        0.2,
+        0.6,
+        true,
+        { category = "neurological", functionLoss = 0.8 }
+      ),
+      i("penetrating leg wound", "severe", 0.9, 0.08, true, 0.6, true),
+      i(
+        "gunshot wound to the leg",
+        "critical",
+        0.4,
+        0.22,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i("shrapnel wound to the leg", "severe", 0.6, 0.08, true, true, true, { category = "blast" }),
+      i("leg degloving injury", "critical", 0.25, 0.15, true, true, true, { infectionRisk = 0.75 }),
+      i("full-thickness leg burn", "severe", 0.4, 0.04, 0.3, true, true, { category = "burn" }),
     },
 
     foot = {
@@ -185,6 +939,66 @@ local catalog = {
       i("crush injury", "severe", 1, false, 0.7, 0.5, true),
       i("toe amputation", "critical", 0.4, 0.05, true, true, true),
       i("foot amputation", "critical", 0.1, 0.5, true, true, true),
+      i("heel laceration", "moderate", 2.8, false, true, 0.2, true),
+      i("ankle dislocation", "severe", 1.2, false, 0.3, 0.4, true),
+      i("calcaneal fracture", "severe", 1, false, 0.4, 0.5, true),
+      i("talus fracture", "severe", 0.9, false, 0.3, 0.5, true),
+      i("open ankle fracture", "critical", 0.45, 0.05, true, true, true),
+      i("Achilles tendon rupture", "severe", 0.8, false, 0.2, 0.4, true, { functionLoss = 0.8 }),
+      i("plantar puncture wound", "moderate", 1.8, false, 0.6, 0.2, true, { infectionRisk = 0.45 }),
+      i(
+        "foot compartment syndrome",
+        "critical",
+        0.35,
+        0.08,
+        false,
+        true,
+        true,
+        { category = "crush", functionLoss = 0.9 }
+      ),
+      i(
+        "dorsalis pedis artery injury",
+        "severe",
+        0.45,
+        0.06,
+        true,
+        0.7,
+        true,
+        { category = "vascular", bleedingRate = 28 }
+      ),
+      i("foot degloving injury", "critical", 0.22, 0.1, true, true, true, { infectionRisk = 0.75 }),
+      i(
+        "gunshot wound to the foot",
+        "critical",
+        0.3,
+        0.1,
+        true,
+        true,
+        true,
+        { category = "ballistic" }
+      ),
+      i(
+        "shrapnel wound to the foot",
+        "severe",
+        0.45,
+        0.05,
+        true,
+        true,
+        true,
+        { category = "blast" }
+      ),
+      i("electrical exit burn", "severe", 0.35, 0.08, 0.3, true, true, { category = "electrical" }),
+      i("chemical foot burn", "severe", 0.35, false, 0.2, true, true, { category = "chemical" }),
+      i(
+        "full-thickness foot burn",
+        "severe",
+        0.35,
+        0.04,
+        0.3,
+        true,
+        true,
+        { category = "burn", functionLoss = 0.85 }
+      ),
     },
   },
 }
