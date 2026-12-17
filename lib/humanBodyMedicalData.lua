@@ -285,7 +285,7 @@ data.treatments = {
     requires = "extremity_bleeding",
     bleedingControl = 0.98,
     painDelta = 1,
-    description = "Nearly stops simulated extremity bleeding.",
+    description = "Nearly stops simulated limb bleeding and adds one point of pain.",
   },
   splint = {
     label = "Splint",
@@ -307,25 +307,29 @@ data.treatments = {
     scope = "subject",
     oxygenSupport = 3,
     airwayRecovery = 0.25,
+    durationMinutes = 30,
     description = "Provides temporary simulated airway support.",
   },
   oxygen = {
     label = "Supplemental oxygen",
     scope = "subject",
     oxygenSupport = 8,
+    durationMinutes = 60,
     description = "Raises simulated oxygen saturation while active.",
   },
   analgesia = {
     label = "Analgesia",
     scope = "subject",
     painRelief = 3,
-    description = "Reduces the subject's simulated pain score.",
+    durationMinutes = 240,
+    description = "Reduces the subject's simulated pain score while active.",
   },
   iv_fluids = {
     label = "IV fluids",
     scope = "subject",
     volumeSupport = 500,
-    description = "Adds temporary circulatory volume support for gameplay.",
+    volumeHalfLifeMinutes = 90,
+    description = "Adds circulatory volume support that wears off over time.",
   },
   burn_dressing = {
     label = "Burn dressing",
@@ -343,6 +347,40 @@ data.treatments = {
     infectionReduction = 0.22,
     description = "Reduces ongoing effects of a simulated chemical exposure.",
   },
+}
+
+-- Half-life, in minutes, of untreated bleeding that clots on its own. A missing
+-- entry means the bleeding does not stop without treatment.
+data.naturalHemostasis = {
+  external = {
+    minor = 3,
+    moderate = 12,
+    severe = 120,
+    custom = 10,
+    unspecified = 10,
+  },
+  vascular = {
+    minor = 5,
+    moderate = 30,
+  },
+  internal = {
+    minor = 10,
+    moderate = 60,
+  },
+}
+
+-- Bleeding slower than this, in mL per minute, is treated as stopped.
+data.bleedingStopThreshold = 0.1
+
+-- Minutes a subject survives in simulated respiratory arrest.
+data.apneaToleranceMinutes = 4
+
+-- Regions where a tourniquet can be applied. Shoulders are junctional.
+data.tourniquetRegions = {
+  arm = true,
+  hand = true,
+  leg = true,
+  foot = true,
 }
 
 data.baselinePhysiology = {

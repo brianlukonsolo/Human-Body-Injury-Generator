@@ -2,8 +2,10 @@ local catalog = require("lib.humanBodyInjuryCatalog")
 local medical = require("lib.humanBodyMedicalData")
 
 local M = {
-  _VERSION = "3.0.0",
+  _VERSION = "3.1.0",
 }
+
+local DEFAULT_HISTORY_LIMIT = 1000
 
 local RNG_MODULUS = 2147483647
 local RNG_MULTIPLIER = 48271
@@ -55,10 +57,14 @@ local function probability(value, name, default)
   if value == nil then
     return default
   end
-  if type(value) ~= "number" or value < 0 or value > 1 then
+  if type(value) ~= "number" or value ~= value or value < 0 or value > 1 then
     error((name or "probability") .. " must be a number between 0 and 1", 3)
   end
   return value
+end
+
+local function isUnitInterval(value)
+  return type(value) == "number" and value == value and value >= 0 and value < 1
 end
 
 local function normalizeSeed(seed)
@@ -67,6 +73,9 @@ local function normalizeSeed(seed)
   end
   if type(seed) ~= "number" then
     error("seed must be a number", 3)
+  end
+  if seed ~= seed or seed == math.huge or seed == -math.huge then
+    error("seed must be a finite number", 3)
   end
 
   seed = math.floor(seed) % RNG_MODULUS
@@ -125,7 +134,7 @@ local function asRng(candidate, fallback)
     return {
       random = function()
         local value = callback()
-        if type(value) ~= "number" or value < 0 or value >= 1 then
+        if not isUnitInterval(value) then
           error("custom random function must return a number in [0, 1)", 3)
         end
         return value
@@ -140,7 +149,7 @@ end
 
 local function nextRandom(rng)
   local value = rng:random()
-  if type(value) ~= "number" or value < 0 or value >= 1 then
+  if not isUnitInterval(value) then
     error("rng:random() must return a number in [0, 1)", 3)
   end
   return value
@@ -451,6 +460,9 @@ local function generateInjury(region, options, fallbackRng)
   if template.metadata then
     result.metadata = clone(template.metadata)
   end
+  if template.hemostasisHalfLifeMinutes ~= nil then
+    result.hemostasisHalfLifeMinutes = template.hemostasisHalfLifeMinutes
+  end
   return result
 end
 
@@ -618,6 +630,23 @@ local function normalizeCustomInjury(injury, region)
     end
     result.metadata = clone(injury.metadata)
   end
+
+  -- Treatment and trauma state, kept so that snapshots restore exactly.
+  result.painRelief = boundedNumber(injury.painRelief, "injury.painRelief", nil, -10, 10)
+  result.respiratoryRecovery =
+    boundedNumber(injury.respiratoryRecovery, "injury.respiratoryRecovery", nil, 0, 1)
+  result.airwayRecovery = boundedNumber(injury.airwayRecovery, "injury.airwayRecovery", nil, 0, 1)
+  result.traumaIntensity =
+    boundedNumber(injury.traumaIntensity, "injury.traumaIntensity", nil, 0, 1)
+  result.protectionMitigation =
+    boundedNumber(injury.protectionMitigation, "injury.protectionMitigation", nil, 0, 1)
+  if injury.hemostasisHalfLifeMinutes ~= nil and injury.hemostasisHalfLifeMinutes ~= false then
+    boundedNumber(injury.hemostasisHalfLifeMinutes, "injury.hemostasisHalfLifeMinutes", nil, 0)
+    if injury.hemostasisHalfLifeMinutes <= 0 then
+      error("injury.hemostasisHalfLifeMinutes must be greater than zero or false", 3)
+    end
+  end
+  result.hemostasisHalfLifeMinutes = injury.hemostasisHalfLifeMinutes
   return result
 end
 
@@ -806,8 +835,21 @@ local function clamp(value, minimum, maximum)
 end
 
 local function round(value, precision)
-  local multiplier = 10 ^ (precision or 0)
+  if precision == nil or precision == 0 then
+    -- math.floor keeps whole values as integers on Lua 5.3 and newer.
+    return math.floor(value + 0.5)
+  end
+  local multiplier = 10 ^ precision
   return math.floor(value * multiplier + 0.5) / multiplier
+end
+
+-- Formats report numbers identically on every Lua runtime: "72", "12.5", "0".
+local function formatNumber(value)
+  if value == math.floor(value) then
+    return string.format("%.0f", value)
+  end
+  local text = string.format("%.2f", value):gsub("0+$", ""):gsub("%.$", "")
+  return text
 end
 
 local function createBaselinePhysiology(options)
@@ -822,13 +864,74 @@ local function createBaselinePhysiology(options)
   return baseline
 end
 
-local extremityRegions = {
-  arm = true,
-  hand = true,
-  leg = true,
-  foot = true,
-  shoulder = true,
-}
+local function historyLimitOption(value)
+  if value == nil then
+    return DEFAULT_HISTORY_LIMIT
+  end
+  if value == false then
+    return false
+  end
+  if type(value) ~= "number" or value < 1 or value ~= math.floor(value) then
+    error("historyLimit must be a positive integer or false", 3)
+  end
+  return value
+end
+
+local function hasTreatment(injury, treatmentId)
+  local treatments = injury.treatments or {}
+  for index = 1, #treatments do
+    if treatments[index].id == treatmentId then
+      return true
+    end
+  end
+  return false
+end
+
+local function hemostasisHalfLife(injury)
+  local override = injury.hemostasisHalfLifeMinutes
+  if override == false then
+    return nil
+  elseif override ~= nil then
+    return override
+  end
+  local byType = medical.naturalHemostasis[injury.bleedingType]
+    or medical.naturalHemostasis.external
+  return byType[injury.severity]
+end
+
+-- Untreated bleeding that can clot slows exponentially from the moment of injury.
+local function naturalBleedingFactor(injury, elapsedMinutes)
+  local halfLife = hemostasisHalfLife(injury)
+  if not halfLife then
+    return 1
+  end
+  return math.exp(-math.log(2) * elapsedMinutes / halfLife)
+end
+
+local function currentBleedingRate(injury)
+  if not injury.isBleeding then
+    return 0
+  end
+  return (injury.bleedingRate or 0)
+    * (1 - (injury.bleedingControl or 0))
+    * naturalBleedingFactor(injury, injury.elapsedMinutes or 0)
+end
+
+-- Exact blood loss between two injury ages, so one long step equals many short ones.
+local function bleedingLossBetween(injury, startMinutes, minutes)
+  if not injury.isBleeding then
+    return 0
+  end
+  local rate = (injury.bleedingRate or 0) * (1 - (injury.bleedingControl or 0))
+  local halfLife = hemostasisHalfLife(injury)
+  if not halfLife then
+    return rate * minutes
+  end
+  local decay = math.log(2) / halfLife
+  return rate
+    * (math.exp(-decay * startMinutes) - math.exp(-decay * (startMinutes + minutes)))
+    / decay
+end
 
 function M.getHumanBody(options)
   options = expectTable(options, "options")
@@ -855,6 +958,7 @@ function M.getHumanBody(options)
     rng = bodyRng,
     clockMinutes = 0,
     history = {},
+    historyLimit = historyLimitOption(options.historyLimit),
     traumaEvents = {},
     protection = {},
     support = {
@@ -867,6 +971,7 @@ function M.getHumanBody(options)
     physiology = {
       baseline = baselinePhysiology,
       bloodLossMl = 0,
+      apneaMinutes = 0,
     },
     functionalStatus = {},
   }
@@ -898,7 +1003,52 @@ function M.getHumanBody(options)
       details = clone(details or {}),
     }
     humanBody.history[#humanBody.history + 1] = entry
+    local limit = humanBody.historyLimit
+    if limit then
+      while #humanBody.history > limit do
+        table.remove(humanBody.history, 1)
+      end
+    end
     return entry
+  end
+
+  -- Recomputes active subject-level support from the treatment log and the clock.
+  local function refreshSupport()
+    local support = humanBody.support
+    local now = humanBody.clockMinutes
+    local oxygenSupport, painRelief, airwayRecovery, volumeSupport = 0, 0, 0, 0
+    local active = {}
+    local entries = support.treatments or {}
+    for index = 1, #entries do
+      local entry = entries[index]
+      local definition = medical.treatments[entry.id]
+      if definition then
+        local age = math.max(0, now - (entry.timeMinutes or 0))
+        if definition.volumeSupport then
+          local amount = entry.amount or definition.volumeSupport
+          local halfLife = entry.halfLifeMinutes or definition.volumeHalfLifeMinutes
+          local remaining = halfLife and amount * math.exp(-math.log(2) * age / halfLife) or amount
+          if remaining >= 1 then
+            volumeSupport = volumeSupport + remaining
+            active[#active + 1] = entry
+          end
+        else
+          local duration = entry.durationMinutes or definition.durationMinutes
+          if duration == nil or age < duration then
+            oxygenSupport = math.max(oxygenSupport, definition.oxygenSupport or 0)
+            painRelief = math.max(painRelief, definition.painRelief or 0)
+            airwayRecovery = math.max(airwayRecovery, definition.airwayRecovery or 0)
+            active[#active + 1] = entry
+          end
+        end
+      end
+    end
+    support.treatments = active
+    support.oxygenSupport = oxygenSupport
+    support.painRelief = painRelief
+    support.airwayRecovery = airwayRecovery
+    support.volumeSupport =
+      round(math.min(volumeSupport, humanBody.physiology.baseline.bloodVolumeMl * 0.5), 1)
   end
 
   local function eachInjury(callback)
@@ -912,7 +1062,9 @@ function M.getHumanBody(options)
   end
 
   local function recalculatePhysiology()
+    refreshSupport()
     local baseline = humanBody.physiology.baseline
+    local isAlive = humanBody.isAlive
     local painTotal = 0
     local maxPain = 0
     local respiratoryImpact = 0
@@ -932,8 +1084,7 @@ function M.getHumanBody(options)
       airwayRisk =
         math.max(airwayRisk, math.max(0, (injury.airwayRisk or 0) - (injury.airwayRecovery or 0)))
       consciousnessImpact = math.max(consciousnessImpact, injury.consciousnessImpact or 0)
-      activeBleedingRate = activeBleedingRate
-        + (injury.bleedingRate or 0) * (1 - (injury.bleedingControl or 0))
+      activeBleedingRate = activeBleedingRate + currentBleedingRate(injury)
 
       local loss = clamp(injury.functionLoss or 0, 0, 1)
       overallRemaining = overallRemaining * (1 - loss * 0.45)
@@ -966,6 +1117,9 @@ function M.getHumanBody(options)
     respiratoryImpact = clamp(respiratoryImpact, 0, 1.4)
     airwayRisk = clamp(airwayRisk - humanBody.support.airwayRecovery, 0, 1)
 
+    -- An obstructed airway or overwhelming respiratory injury stops breathing.
+    local respiratoryArrest = airwayRisk >= 0.85 or respiratoryImpact >= 1.3
+
     local heartRate = baseline.heartRate + circulatoryDeficitRatio * 105 + painScore * 1.4
     local systolic = baseline.systolicPressure - circulatoryDeficitRatio * 150
     local diastolic = baseline.diastolicPressure - circulatoryDeficitRatio * 82
@@ -976,6 +1130,11 @@ function M.getHumanBody(options)
       - respiratoryImpact * 28
       - airwayRisk * 32
       + humanBody.support.oxygenSupport
+    if respiratoryArrest then
+      -- Supplemental oxygen cannot help a subject who is not breathing.
+      respiratoryRate = 0
+      oxygenSaturation = oxygenSaturation - humanBody.support.oxygenSupport
+    end
 
     local impairment = math.max(
       consciousnessImpact,
@@ -984,7 +1143,7 @@ function M.getHumanBody(options)
       airwayRisk * 0.8
     )
     local consciousness
-    if impairment >= 0.78 or oxygenSaturation < 72 or systolic < 50 then
+    if respiratoryArrest or impairment >= 0.78 or oxygenSaturation < 72 or systolic < 50 then
       consciousness = "unresponsive"
     elseif impairment >= 0.52 then
       consciousness = "pain"
@@ -992,6 +1151,30 @@ function M.getHumanBody(options)
       consciousness = "voice"
     else
       consciousness = "alert"
+    end
+
+    local status = "stable"
+    if
+      respiratoryArrest
+      or circulatoryDeficitRatio >= 0.38
+      or oxygenSaturation < 75
+      or systolic < 60
+    then
+      status = "critical"
+    elseif circulatoryDeficitRatio >= 0.25 or oxygenSaturation < 88 or systolic < 90 then
+      status = "serious"
+    elseif activeBleedingRate > 0 or painScore >= 5 or overallRemaining < 0.75 then
+      status = "guarded"
+    end
+
+    if not isAlive then
+      -- A deceased subject has no vital signs, perfusion, bleeding, or function.
+      heartRate, systolic, diastolic, respiratoryRate, oxygenSaturation = 0, 0, 0, 0, 0
+      painScore = 0
+      activeBleedingRate = 0
+      consciousness = "unresponsive"
+      status = "deceased"
+      respiratoryArrest = true
     end
 
     local consciousnessMultiplier = consciousness == "alert" and 1
@@ -1007,32 +1190,32 @@ function M.getHumanBody(options)
       followsCommands = consciousness == "alert" or consciousness == "voice",
     }
 
-    local status = "stable"
-    if not humanBody.isAlive then
-      status = "deceased"
-    elseif circulatoryDeficitRatio >= 0.38 or oxygenSaturation < 75 or systolic < 60 then
-      status = "critical"
-    elseif circulatoryDeficitRatio >= 0.25 or oxygenSaturation < 88 or systolic < 90 then
-      status = "serious"
-    elseif activeBleedingRate > 0 or painScore >= 5 or overallRemaining < 0.75 then
-      status = "guarded"
+    local physiology = humanBody.physiology
+    physiology.currentBloodVolumeMl = round(effectiveBloodVolume, 1)
+    physiology.bloodLossPercent = round(bloodLossRatio * 100, 1)
+    physiology.circulatoryDeficitPercent = round(circulatoryDeficitRatio * 100, 1)
+    physiology.activeBleedingRate = round(activeBleedingRate, 2)
+    physiology.heartRate = round(clamp(heartRate, 0, 220))
+    physiology.systolicPressure = round(clamp(systolic, 0, 240))
+    physiology.diastolicPressure = round(clamp(diastolic, 0, 160))
+    physiology.respiratoryRate = round(clamp(respiratoryRate, 0, 60))
+    physiology.oxygenSaturation = round(clamp(oxygenSaturation, 0, 100))
+    physiology.temperatureC = baseline.temperatureC
+    physiology.consciousness = consciousness
+    physiology.painScore = round(painScore, 1)
+    physiology.status = status
+    physiology.respiratoryArrest = respiratoryArrest
+    if not respiratoryArrest or not isAlive then
+      physiology.apneaMinutes = 0
+    else
+      physiology.apneaMinutes = physiology.apneaMinutes or 0
     end
-
-    humanBody.physiology.currentBloodVolumeMl = round(effectiveBloodVolume, 1)
-    humanBody.physiology.bloodLossPercent = round(bloodLossRatio * 100, 1)
-    humanBody.physiology.circulatoryDeficitPercent = round(circulatoryDeficitRatio * 100, 1)
-    humanBody.physiology.activeBleedingRate = round(activeBleedingRate, 2)
-    humanBody.physiology.heartRate = round(clamp(heartRate, 0, 220))
-    humanBody.physiology.systolicPressure = round(clamp(systolic, 0, 240))
-    humanBody.physiology.diastolicPressure = round(clamp(diastolic, 0, 160))
-    humanBody.physiology.respiratoryRate = round(clamp(respiratoryRate, 0, 60))
-    humanBody.physiology.oxygenSaturation = round(clamp(oxygenSaturation, 0, 100))
-    humanBody.physiology.temperatureC = baseline.temperatureC
-    humanBody.physiology.consciousness = consciousness
-    humanBody.physiology.painScore = round(painScore, 1)
-    humanBody.physiology.status = status
-    humanBody.physiology.shockIndex = systolic > 0 and round(heartRate / systolic, 2) or 99
-    return humanBody.physiology
+    if not isAlive then
+      physiology.shockIndex = 0
+    else
+      physiology.shockIndex = systolic > 0 and round(heartRate / systolic, 2) or 99
+    end
+    return physiology
   end
 
   local function markDead(cause, record)
@@ -1059,6 +1242,8 @@ function M.getHumanBody(options)
       then
         error("injury id must be a positive integer", 3)
       end
+      -- Stored as an integer even when a decoder returned a float such as 3.0.
+      requestedId = math.floor(requestedId)
       if usedInjuryIds[requestedId] then
         error("duplicate injury id: " .. requestedId, 3)
       end
@@ -1363,30 +1548,33 @@ function M.getHumanBody(options)
   humanBody.getHistory = function(first, second)
     local historyOptions = methodArgument(humanBody, first, second)
     historyOptions = expectTable(historyOptions, "options")
-    if
-      historyOptions.sinceMinutes ~= nil
-      and (type(historyOptions.sinceMinutes) ~= "number" or historyOptions.sinceMinutes < 0)
-    then
+    local sinceMinutes = historyOptions.sinceMinutes
+    if sinceMinutes ~= nil and (type(sinceMinutes) ~= "number" or sinceMinutes < 0) then
       error("sinceMinutes must be a non-negative number", 2)
     end
-    local result = {}
-    for index = 1, #humanBody.history do
-      local entry = humanBody.history[index]
+    local limit = historyOptions.limit
+    if limit ~= nil and (type(limit) ~= "number" or limit < 0 or limit ~= math.floor(limit)) then
+      error("limit must be a non-negative integer", 2)
+    end
+
+    local newestFirst = {}
+    local history = humanBody.history
+    for index = #history, 1, -1 do
+      if limit ~= nil and #newestFirst >= limit then
+        break
+      end
+      local entry = history[index]
       if
         (historyOptions.type == nil or entry.type == historyOptions.type)
-        and (historyOptions.sinceMinutes == nil or entry.timeMinutes >= historyOptions.sinceMinutes)
+        and (sinceMinutes == nil or entry.timeMinutes >= sinceMinutes)
       then
-        result[#result + 1] = clone(entry)
+        newestFirst[#newestFirst + 1] = entry
       end
     end
-    if historyOptions.limit ~= nil then
-      local limit = historyOptions.limit
-      if type(limit) ~= "number" or limit < 0 or limit ~= math.floor(limit) then
-        error("limit must be a non-negative integer", 2)
-      end
-      while #result > limit do
-        table.remove(result, 1)
-      end
+
+    local result = {}
+    for index = #newestFirst, 1, -1 do
+      result[#result + 1] = clone(newestFirst[index])
     end
     return result
   end
@@ -1460,7 +1648,7 @@ function M.getHumanBody(options)
       return injury.isBleeding
         and injury.bleedingType ~= "internal"
         and (injury.bleedingRate or 0) > 0
-        and extremityRegions[injury.region] == true
+        and medical.tourniquetRegions[injury.region] == true
     elseif definition.requires == "musculoskeletal" then
       return musculoskeletalCategories[injury.category] == true
     elseif definition.requires == "chest_wound" then
@@ -1502,6 +1690,13 @@ function M.getHumanBody(options)
     return matches
   end
 
+  local stabilizingTreatments = {
+    splint = true,
+    chest_seal = true,
+    burn_dressing = true,
+    decontamination = true,
+  }
+
   humanBody.applyTreatment = function(first, second, third, fourth)
     local treatmentId, target, treatmentOptions
     if first == humanBody then
@@ -1522,72 +1717,94 @@ function M.getHumanBody(options)
       applied = false,
       targetIds = {},
     }
+    if not humanBody.isAlive and treatmentOptions.allowAfterDeath ~= true then
+      result.reason = "subject is dead"
+      return result
+    end
+
     if definition.scope == "subject" then
       if target ~= nil then
         error("subject treatment does not accept an injury target", 2)
       end
-      humanBody.support.oxygenSupport =
-        math.max(humanBody.support.oxygenSupport, definition.oxygenSupport or 0)
-      humanBody.support.painRelief =
-        math.max(humanBody.support.painRelief, definition.painRelief or 0)
-      humanBody.support.airwayRecovery =
-        math.max(humanBody.support.airwayRecovery, definition.airwayRecovery or 0)
+      refreshSupport()
+      local entry = { id = treatmentId, timeMinutes = humanBody.clockMinutes }
       if definition.volumeSupport then
+        local capacity = humanBody.physiology.baseline.bloodVolumeMl * 0.5
         local amount = boundedNumber(
           treatmentOptions.amount,
           "options.amount",
           definition.volumeSupport,
           0,
-          humanBody.physiology.baseline.bloodVolumeMl * 0.5
+          capacity
         )
-        humanBody.support.volumeSupport = clamp(
-          humanBody.support.volumeSupport + amount,
-          0,
-          humanBody.physiology.baseline.bloodVolumeMl * 0.5
-        )
+        amount = math.min(amount, capacity - humanBody.support.volumeSupport)
+        if amount <= 0 then
+          result.reason = "volume support limit reached"
+          return result
+        end
+        entry.amount = amount
+        entry.halfLifeMinutes = definition.volumeHalfLifeMinutes
         result.amount = amount
+      else
+        entry.durationMinutes = boundedNumber(
+          treatmentOptions.durationMinutes,
+          "options.durationMinutes",
+          definition.durationMinutes,
+          0
+        )
+        result.durationMinutes = entry.durationMinutes
       end
-      humanBody.support.treatments[#humanBody.support.treatments + 1] = {
-        id = treatmentId,
-        timeMinutes = humanBody.clockMinutes,
-      }
+      humanBody.support.treatments[#humanBody.support.treatments + 1] = entry
       result.applied = true
     else
       if target == nil then
         error("injury treatment requires an injury id, body part, or predicate", 2)
       end
       local targets = findTreatmentTargets(target)
+      local alreadyApplied = 0
       for index = 1, #targets do
         local injury = targets[index]
         if treatmentApplies(definition, injury) then
-          if definition.bleedingControl then
-            injury.bleedingControl = 1
-              - (1 - (injury.bleedingControl or 0)) * (1 - definition.bleedingControl)
+          if hasTreatment(injury, treatmentId) then
+            -- Repeating a treatment on the same injury has no further effect.
+            alreadyApplied = alreadyApplied + 1
+          else
+            if definition.bleedingControl then
+              injury.bleedingControl = 1
+                - (1 - (injury.bleedingControl or 0)) * (1 - definition.bleedingControl)
+            end
+            injury.painRelief = (injury.painRelief or 0)
+              + (definition.painRelief or 0)
+              - (definition.painDelta or 0)
+            injury.respiratoryRecovery =
+              math.max(injury.respiratoryRecovery or 0, definition.respiratoryRecovery or 0)
+            injury.airwayRecovery =
+              math.max(injury.airwayRecovery or 0, definition.airwayRecovery or 0)
+            injury.functionLoss =
+              math.max(0, (injury.functionLoss or 0) - (definition.functionRecovery or 0))
+            injury.infectionRisk =
+              math.max(0, (injury.infectionRisk or 0) - (definition.infectionReduction or 0))
+            injury.treatments[#injury.treatments + 1] = {
+              id = treatmentId,
+              timeMinutes = humanBody.clockMinutes,
+            }
+            -- Stabilization is never undone by a later, weaker treatment.
+            injury.isStabilized = injury.isStabilized == true
+              or (injury.bleedingControl or 0) >= 0.75
+              or stabilizingTreatments[treatmentId] == true
+            result.targetIds[#result.targetIds + 1] = injury.id
           end
-          injury.painRelief = (injury.painRelief or 0) + (definition.painRelief or 0)
-          injury.respiratoryRecovery =
-            math.max(injury.respiratoryRecovery or 0, definition.respiratoryRecovery or 0)
-          injury.airwayRecovery =
-            math.max(injury.airwayRecovery or 0, definition.airwayRecovery or 0)
-          injury.functionLoss =
-            math.max(0, (injury.functionLoss or 0) - (definition.functionRecovery or 0))
-          injury.infectionRisk =
-            math.max(0, (injury.infectionRisk or 0) - (definition.infectionReduction or 0))
-          injury.treatments[#injury.treatments + 1] = {
-            id = treatmentId,
-            timeMinutes = humanBody.clockMinutes,
-          }
-          injury.isStabilized = (injury.bleedingControl or 0) >= 0.75
-            or treatmentId == "splint"
-            or treatmentId == "chest_seal"
-            or treatmentId == "burn_dressing"
-            or treatmentId == "decontamination"
-          result.targetIds[#result.targetIds + 1] = injury.id
         end
       end
       result.applied = #result.targetIds > 0
       if not result.applied then
-        result.reason = #targets == 0 and "target not found" or "treatment is not applicable"
+        if #targets == 0 then
+          result.reason = "target not found"
+        elseif alreadyApplied > 0 then
+          result.reason = "already applied"
+        else
+          result.reason = "treatment is not applicable"
+        end
       end
     end
 
@@ -1601,9 +1818,29 @@ function M.getHumanBody(options)
     return clone(result)
   end
 
+  -- Bleeding-control options in escalation order for each kind of wound.
+  local function bleedingTreatmentPlan(injury)
+    local severe = (medical.severityOrder[injury.severity] or 0) >= 3
+    if injury.bleedingType == "internal" then
+      return { "surgical_control" }, "Uncontrolled internal bleeding"
+    elseif medical.tourniquetRegions[injury.region] and severe then
+      return { "tourniquet", "wound_packing", "pressure_bandage" },
+        "Severe uncontrolled limb bleeding"
+    elseif injury.category == "penetrating" or injury.category == "ballistic" then
+      return { "wound_packing", "pressure_bandage", "direct_pressure" }, "Deep bleeding wound"
+    elseif injury.region == "shoulder" and severe then
+      return { "wound_packing", "pressure_bandage" }, "Severe junctional bleeding"
+    end
+    return { "direct_pressure", "pressure_bandage", "wound_packing" },
+      "Uncontrolled external bleeding"
+  end
+
   humanBody.getTreatmentRecommendations = function()
     recalculatePhysiology()
     local recommendations = {}
+    if not humanBody.isAlive then
+      return recommendations
+    end
     local seen = {}
     local function recommend(treatment, injury, priority, reason)
       local key = treatment .. ":" .. tostring(injury and injury.id or "subject")
@@ -1619,46 +1856,49 @@ function M.getHumanBody(options)
         }
       end
     end
+    local function recommendOnce(treatment, injury, priority, reason)
+      if
+        treatmentApplies(medical.treatments[treatment], injury)
+        and not hasTreatment(injury, treatment)
+      then
+        recommend(treatment, injury, priority, reason)
+        return true
+      end
+      return false
+    end
 
     eachInjury(function(injury)
-      if injury.isBleeding and (injury.bleedingControl or 0) < 0.9 then
-        if injury.bleedingType == "internal" then
-          recommend("surgical_control", injury, 1, "Uncontrolled internal bleeding")
-        elseif
-          extremityRegions[injury.region]
-          and (medical.severityOrder[injury.severity] or 0) >= 3
-        then
-          recommend("tourniquet", injury, 1, "Severe uncontrolled extremity bleeding")
-        elseif injury.category == "penetrating" or injury.category == "ballistic" then
-          recommend("wound_packing", injury, 1, "Deep bleeding wound")
-        else
-          recommend("direct_pressure", injury, 1, "Uncontrolled external bleeding")
+      if
+        injury.isBleeding
+        and (injury.bleedingControl or 0) < 0.9
+        and currentBleedingRate(injury) >= medical.bleedingStopThreshold
+      then
+        local plan, reason = bleedingTreatmentPlan(injury)
+        for index = 1, #plan do
+          if recommendOnce(plan[index], injury, 1, reason) then
+            break
+          end
         end
       end
-      if musculoskeletalCategories[injury.category] and not injury.isStabilized then
-        recommend("splint", injury, 2, "Unstable musculoskeletal injury")
-      end
-      if treatmentApplies(medical.treatments.chest_seal, injury) and not injury.isStabilized then
-        recommend("chest_seal", injury, 1, "Penetrating chest injury")
-      end
-      if treatmentApplies(medical.treatments.burn_dressing, injury) and not injury.isStabilized then
-        recommend("burn_dressing", injury, 2, "Unprotected burn injury")
-      end
-      if injury.category == "chemical" and not injury.isStabilized then
-        recommend("decontamination", injury, 1, "Ongoing chemical exposure")
-      end
+      recommendOnce("chest_seal", injury, 1, "Penetrating chest injury")
+      recommendOnce("decontamination", injury, 1, "Ongoing chemical exposure")
+      recommendOnce("splint", injury, 2, "Unstable musculoskeletal injury")
+      recommendOnce("burn_dressing", injury, 2, "Unprotected burn injury")
     end)
 
-    if humanBody.physiology.oxygenSaturation < 92 then
-      recommend("oxygen", nil, 1, "Low simulated oxygen saturation")
-    end
-    if humanBody.physiology.consciousness ~= "alert" then
+    local physiology = humanBody.physiology
+    if physiology.respiratoryArrest then
+      recommend("airway_positioning", nil, 1, "Not breathing")
+    elseif physiology.consciousness ~= "alert" and humanBody.support.airwayRecovery == 0 then
       recommend("airway_positioning", nil, 1, "Altered simulated consciousness")
     end
-    if humanBody.physiology.painScore >= 5 then
+    if physiology.oxygenSaturation < 92 and humanBody.support.oxygenSupport < 8 then
+      recommend("oxygen", nil, 1, "Low simulated oxygen saturation")
+    end
+    if physiology.painScore >= 5 and humanBody.support.painRelief == 0 then
       recommend("analgesia", nil, 3, "High simulated pain score")
     end
-    if humanBody.physiology.bloodLossPercent >= 10 then
+    if physiology.circulatoryDeficitPercent >= 10 then
       recommend("iv_fluids", nil, 2, "Reduced simulated circulating volume")
     end
 
@@ -1689,10 +1929,13 @@ function M.getHumanBody(options)
     end
 
     local bloodLoss = 0
+    local wasApneic = humanBody.isAlive and humanBody.physiology.respiratoryArrest == true
     eachInjury(function(injury)
-      injury.elapsedMinutes = (injury.elapsedMinutes or 0) + minutes
-      bloodLoss = bloodLoss
-        + (injury.bleedingRate or 0) * (1 - (injury.bleedingControl or 0)) * minutes
+      local startMinutes = injury.elapsedMinutes or 0
+      if humanBody.isAlive then
+        bloodLoss = bloodLoss + bleedingLossBetween(injury, startMinutes, minutes)
+      end
+      injury.elapsedMinutes = startMinutes + minutes
     end)
     humanBody.clockMinutes = humanBody.clockMinutes + minutes
     humanBody.physiology.bloodLossMl = clamp(
@@ -1700,18 +1943,37 @@ function M.getHumanBody(options)
       0,
       humanBody.physiology.baseline.bloodVolumeMl
     )
+
+    local stoppedBleeding = {}
+    if humanBody.isAlive then
+      eachInjury(function(injury, bodyPart)
+        if injury.isBleeding and currentBleedingRate(injury) < medical.bleedingStopThreshold then
+          injury.isBleeding = false
+          stoppedBleeding[#stoppedBleeding + 1] = injury.id
+          addHistory("hemostasis", {
+            injuryId = injury.id,
+            bodyPart = bodyPart,
+            name = injury.name,
+          })
+        end
+      end)
+    end
     recalculatePhysiology()
+
+    local physiology = humanBody.physiology
+    if wasApneic and physiology.respiratoryArrest and humanBody.isAlive then
+      physiology.apneaMinutes = (physiology.apneaMinutes or 0) + minutes
+    end
 
     local deathCause
     if advanceOptions.allowDeath ~= false and humanBody.isAlive then
-      if humanBody.physiology.bloodLossPercent >= 50 then
+      if physiology.bloodLossPercent >= 50 then
         deathCause = "physiological collapse from blood loss"
-      elseif humanBody.physiology.oxygenSaturation <= 50 then
+      elseif physiology.oxygenSaturation <= 50 then
         deathCause = "physiological collapse from oxygen deprivation"
-      elseif
-        humanBody.physiology.systolicPressure <= 35
-        and humanBody.physiology.bloodLossPercent >= 35
-      then
+      elseif physiology.apneaMinutes >= medical.apneaToleranceMinutes then
+        deathCause = "physiological collapse from respiratory arrest"
+      elseif physiology.systolicPressure <= 35 and physiology.bloodLossPercent >= 35 then
         deathCause = "physiological collapse from shock"
       end
     end
@@ -1723,6 +1985,7 @@ function M.getHumanBody(options)
       minutes = minutes,
       timeMinutes = humanBody.clockMinutes,
       bloodLossMl = round(bloodLoss, 1),
+      bleedingStopped = stoppedBleeding,
       physiology = clone(humanBody.physiology),
       died = deathCause ~= nil,
       causeOfDeath = deathCause,
@@ -1964,6 +2227,7 @@ function M.getHumanBody(options)
     humanBody.isAlive = true
     humanBody.causeOfDeath = "n/a"
     humanBody.causesOfDeath = {}
+    humanBody.physiology.apneaMinutes = 0
     addHistory("revive", { removedFatalInjuries = removeFatalInjuries == true })
     recalculatePhysiology()
     return humanBody
@@ -1987,6 +2251,7 @@ function M.getHumanBody(options)
       treatments = {},
     }
     humanBody.physiology.bloodLossMl = 0
+    humanBody.physiology.apneaMinutes = 0
     nextInjuryId = 0
     usedInjuryIds = {}
     recalculatePhysiology()
@@ -2062,6 +2327,7 @@ function M.getHumanBody(options)
       support = clone(humanBody.support),
       protection = clone(humanBody.protection),
       history = clone(humanBody.history),
+      historyLimit = humanBody.historyLimit,
       traumaEvents = clone(humanBody.traumaEvents),
       rngState = type(humanBody.rng.getState) == "function" and humanBody.rng:getState() or nil,
     }
@@ -2196,17 +2462,17 @@ function M.getHumanBody(options)
       local physiology = humanBody.physiology
       lines[#lines + 1] = truncate(
         "VITALS   : HR "
-          .. physiology.heartRate
+          .. formatNumber(physiology.heartRate)
           .. " | BP "
-          .. physiology.systolicPressure
+          .. formatNumber(physiology.systolicPressure)
           .. "/"
-          .. physiology.diastolicPressure
+          .. formatNumber(physiology.diastolicPressure)
           .. " | RR "
-          .. physiology.respiratoryRate
+          .. formatNumber(physiology.respiratoryRate)
           .. " | SpO2 "
-          .. physiology.oxygenSaturation
+          .. formatNumber(physiology.oxygenSaturation)
           .. "% | Pain "
-          .. physiology.painScore
+          .. formatNumber(physiology.painScore)
           .. "/10",
         width
       )
@@ -2323,17 +2589,17 @@ function M.getHumanBody(options)
       lines[#lines + 1] = boxLine("PHYSIOLOGY & FUNCTION", width)
       lines[#lines + 1] = boxLine(
         "HR: "
-          .. physiology.heartRate
+          .. formatNumber(physiology.heartRate)
           .. " bpm | BP: "
-          .. physiology.systolicPressure
+          .. formatNumber(physiology.systolicPressure)
           .. "/"
-          .. physiology.diastolicPressure
+          .. formatNumber(physiology.diastolicPressure)
           .. " | RR: "
-          .. physiology.respiratoryRate
+          .. formatNumber(physiology.respiratoryRate)
           .. " | SpO2: "
-          .. physiology.oxygenSaturation
+          .. formatNumber(physiology.oxygenSaturation)
           .. "% | Pain: "
-          .. physiology.painScore
+          .. formatNumber(physiology.painScore)
           .. "/10",
         width
       )
@@ -2343,9 +2609,9 @@ function M.getHumanBody(options)
           .. " | AVPU: "
           .. string.upper(physiology.consciousness)
           .. " | Blood loss: "
-          .. physiology.bloodLossPercent
+          .. formatNumber(physiology.bloodLossPercent)
           .. "% | Active bleeding: "
-          .. physiology.activeBleedingRate
+          .. formatNumber(physiology.activeBleedingRate)
           .. " mL/min",
         width
       )
@@ -2357,7 +2623,7 @@ function M.getHumanBody(options)
           .. "% | Overall function: "
           .. math.floor(functional.overall * 100 + 0.5)
           .. "% | Elapsed: "
-          .. humanBody.clockMinutes
+          .. formatNumber(humanBody.clockMinutes)
           .. " min",
         width
       )
@@ -2479,6 +2745,9 @@ function M.restoreHumanBody(snapshot, options)
     bodyOptions.bodyParts = snapshot.bodyParts
   end
   bodyOptions.injuryChance = snapshot.injuryChance or bodyOptions.injuryChance
+  if options.historyLimit == nil and snapshot.historyLimit ~= nil then
+    bodyOptions.historyLimit = snapshot.historyLimit
+  end
   if snapshot.physiology and snapshot.physiology.baseline then
     bodyOptions.physiology = snapshot.physiology.baseline
   end
@@ -2502,7 +2771,32 @@ function M.restoreHumanBody(snapshot, options)
   body.clockMinutes = snapshot.clockMinutes or 0
   body.protection = clone(snapshot.protection or {})
   body.support = clone(snapshot.support or body.support)
+  body.support.treatments = body.support.treatments or {}
+  local legacyFluids = false
+  local supportEntries = {}
+  for index = 1, #body.support.treatments do
+    local entry = body.support.treatments[index]
+    if entry.id == "iv_fluids" and entry.amount == nil then
+      legacyFluids = true
+    else
+      supportEntries[#supportEntries + 1] = entry
+    end
+  end
+  if legacyFluids and (body.support.volumeSupport or 0) > 0 then
+    -- 3.0 snapshots stored only the total; it starts wearing off from the save time.
+    supportEntries[#supportEntries + 1] = {
+      id = "iv_fluids",
+      timeMinutes = body.clockMinutes,
+      amount = body.support.volumeSupport,
+    }
+  end
+  body.support.treatments = supportEntries
   body.history = clone(snapshot.history or body.history)
+  if body.historyLimit then
+    while #body.history > body.historyLimit do
+      table.remove(body.history, 1)
+    end
+  end
   body.traumaEvents = clone(snapshot.traumaEvents or {})
   if snapshot.physiology then
     body.physiology = clone(snapshot.physiology)

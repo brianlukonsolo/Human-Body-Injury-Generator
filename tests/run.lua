@@ -75,7 +75,7 @@ local function customInjury(name, overrides)
 end
 
 test("exposes a semantic version", function()
-  assertEqual(human._VERSION, "3.0.0")
+  assertEqual(human._VERSION, "3.1.0")
 end)
 
 test("uses reproducible independent random generators", function()
@@ -938,7 +938,7 @@ test("includes physiology and triage in advanced reports", function()
   assertContains(report, "Triage")
   assertContains(report, "PHYSIOLOGY & FUNCTION")
   assertContains(report, "Overall function")
-  assertContains(report, "Human Body Injury Generator v3.0.0")
+  assertContains(report, "Human Body Injury Generator v3.1.0")
 end)
 
 test("validates advanced public inputs", function()
@@ -961,6 +961,428 @@ test("validates advanced public inputs", function()
   assertError(function()
     body:getHistory({ sinceMinutes = "recent" })
   end, "non-negative number")
+end)
+
+test("never lets a later treatment undo stabilization", function()
+  local body = human.getHumanBody({ profile = "extended", seed = 2001 })
+  local fracture = body:applyInjury(
+    "leftLeg",
+    customInjury("open tibia fracture", {
+      severity = "severe",
+      category = "fracture",
+      isBleeding = true,
+      bleedingRate = 20,
+    })
+  )
+  assertTrue(body:applyTreatment("splint", fracture.id).applied)
+  assertTrue(body:getInjuryById(fracture.id).isStabilized)
+  assertTrue(body:applyTreatment("direct_pressure", fracture.id).applied)
+  assertTrue(body:getInjuryById(fracture.id).isStabilized)
+end)
+
+test("rejects repeated treatment of the same injury", function()
+  local body = human.getHumanBody({ seed = 2002 })
+  local fracture = body:applyInjury(
+    "rightLeg",
+    customInjury("femur fracture", {
+      severity = "critical",
+      category = "fracture",
+      functionLoss = 0.9,
+    })
+  )
+  assertTrue(body:applyTreatment("splint", fracture.id).applied)
+  local second = body:applyTreatment("splint", fracture.id)
+  assertFalse(second.applied)
+  assertEqual(second.reason, "already applied")
+  assertEqual(body:getInjuryById(fracture.id).functionLoss, 0.7)
+  assertEqual(#body:getInjuryById(fracture.id).treatments, 1)
+end)
+
+test("escalates bleeding recommendations instead of repeating them", function()
+  local body = human.getHumanBody({ seed = 2003 })
+  local wound = body:applyInjury(
+    "torso",
+    customInjury("deep torso laceration", {
+      severity = "moderate",
+      category = "laceration",
+      isBleeding = true,
+      bleedingRate = 15,
+      hemostasisHalfLifeMinutes = false,
+    })
+  )
+  local function firstFor(injuryId)
+    for _, recommendation in ipairs(body:getTreatmentRecommendations()) do
+      if recommendation.injuryId == injuryId then
+        return recommendation.treatment
+      end
+    end
+  end
+  assertEqual(firstFor(wound.id), "direct_pressure")
+  body:applyTreatment("direct_pressure", wound.id)
+  assertEqual(firstFor(wound.id), "pressure_bandage")
+  body:applyTreatment("pressure_bandage", wound.id)
+  assertEqual(firstFor(wound.id), nil)
+end)
+
+test("keeps tourniquets on limbs and makes them hurt", function()
+  local body = human.getHumanBody({ seed = 2004 })
+  local shoulder = body:applyInjury(
+    "leftShoulder",
+    customInjury("axillary wound", {
+      severity = "severe",
+      category = "vascular",
+      isBleeding = true,
+      bleedingRate = 40,
+    })
+  )
+  assertFalse(body:applyTreatment("tourniquet", shoulder.id).applied)
+  local recommendations = body:getTreatmentRecommendations()
+  assertEqual(recommendations[1].treatment, "wound_packing")
+
+  local arm = body:applyInjury(
+    "rightArm",
+    customInjury("brachial wound", {
+      severity = "severe",
+      category = "vascular",
+      isBleeding = true,
+      isInPain = true,
+      painScore = 6,
+      bleedingRate = 40,
+    })
+  )
+  assertTrue(body:applyTreatment("tourniquet", arm.id).applied)
+  assertEqual(body:getInjuryById(arm.id).painRelief, -1)
+end)
+
+test("still recommends decontamination after a burn dressing", function()
+  local body = human.getHumanBody({ seed = 2005 })
+  local burn = body:applyInjury(
+    "leftArm",
+    customInjury("chemical arm burn", {
+      severity = "severe",
+      category = "chemical",
+      isInPain = true,
+    })
+  )
+  body:applyTreatment("burn_dressing", burn.id)
+  local found = false
+  for _, recommendation in ipairs(body:getTreatmentRecommendations()) do
+    if recommendation.treatment == "decontamination" then
+      found = true
+    end
+  end
+  assertTrue(found)
+end)
+
+test("does not recommend treatment for bleeding that cannot be treated", function()
+  local body = human.getHumanBody({ seed = 2006 })
+  body:applyInjury("torso", customInjury("ooze", { isBleeding = true, bleedingRate = 0 }))
+  for _, recommendation in ipairs(body:getTreatmentRecommendations()) do
+    assertTrue(recommendation.injuryId == nil, "unexpected " .. recommendation.treatment)
+  end
+end)
+
+test("restores treatment effects exactly from a snapshot", function()
+  local body = human.getHumanBody({ seed = 2007 })
+  local chest = body:applyInjury(
+    "torso",
+    customInjury("penetrating chest wound", {
+      severity = "critical",
+      category = "penetrating",
+      isInPain = true,
+      painScore = 9,
+      respiratoryImpact = 0.6,
+    })
+  )
+  local arm = body:applyInjury(
+    "leftArm",
+    customInjury("radial fracture", {
+      severity = "severe",
+      category = "fracture",
+      isInPain = true,
+      painScore = 8,
+    })
+  )
+  body:applyTreatment("chest_seal", chest.id)
+  body:applyTreatment("splint", arm.id)
+  body:applyTreatment("iv_fluids", nil, { amount = 400 })
+  body:advanceTime(5, { allowDeath = false })
+
+  local restored = human.restoreHumanBody(body:toTable())
+  local before = body:getPhysiology()
+  local after = restored:getPhysiology()
+  for _, field in ipairs({
+    "oxygenSaturation",
+    "respiratoryRate",
+    "heartRate",
+    "systolicPressure",
+    "painScore",
+    "currentBloodVolumeMl",
+  }) do
+    assertEqual(after[field], before[field], field)
+  end
+  assertEqual(restored:getInjuryById(chest.id).respiratoryRecovery, 0.28)
+  assertEqual(restored:getInjuryById(arm.id).painRelief, 1)
+  assertFalse(restored:applyTreatment("splint", arm.id).applied)
+end)
+
+test("gives a deceased subject no vitals, function, or care plan", function()
+  local body = human.getHumanBody({ seed = 2008 })
+  body:applyInjury("neck", customInjury("fatal wound", { isFatal = true }))
+  local physiology = body:getPhysiology()
+  assertEqual(physiology.heartRate, 0)
+  assertEqual(physiology.systolicPressure, 0)
+  assertEqual(physiology.respiratoryRate, 0)
+  assertEqual(physiology.oxygenSaturation, 0)
+  assertEqual(physiology.consciousness, "unresponsive")
+  assertEqual(physiology.status, "deceased")
+
+  local functional = body:getFunctionalStatus()
+  assertFalse(functional.canWalk)
+  assertFalse(functional.followsCommands)
+  local effects = body:getGameplayEffects()
+  assertEqual(effects.movementSpeedMultiplier, 0)
+  assertEqual(effects.aimStabilityMultiplier, 0)
+  assertFalse(effects.canFight)
+
+  assertEqual(#body:getTreatmentRecommendations(), 0)
+  local treatment = body:applyTreatment("oxygen")
+  assertFalse(treatment.applied)
+  assertEqual(treatment.reason, "subject is dead")
+  assertTrue(body:applyTreatment("oxygen", nil, { allowAfterDeath = true }).applied)
+  assertContains(body:getPrettyMedicalReport("Casualty"), "HR: 0 bpm | BP: 0/0")
+
+  body:revive(true)
+  assertTrue(body:getPhysiology().heartRate > 0)
+  assertTrue(body:getFunctionalStatus().canWalk)
+end)
+
+test("stops minor bleeding naturally over time", function()
+  local body = human.getHumanBody({ seed = 2009 })
+  local cut = body:applyInjury(
+    "leftArm",
+    customInjury("small cut", { severity = "minor", isBleeding = true })
+  )
+  local progress = body:advanceTime(60 * 48)
+  assertFalse(progress.died)
+  assertTrue(body.isAlive)
+  assertFalse(body:getInjuryById(cut.id).isBleeding)
+  assertEqual(progress.bleedingStopped[1], cut.id)
+  assertTrue(progress.physiology.bloodLossPercent < 1)
+  assertEqual(#body:getHistory({ type = "hemostasis" }), 1)
+end)
+
+test("keeps critical bleeding going until it is treated", function()
+  local body = human.getHumanBody({ seed = 2010 })
+  local wound = body:applyInjury(
+    "rightLeg",
+    customInjury("femoral wound", {
+      severity = "critical",
+      category = "vascular",
+      isBleeding = true,
+      bleedingRate = 30,
+    })
+  )
+  body:advanceTime(30, { allowDeath = false })
+  local stored = body:getInjuryById(wound.id)
+  assertTrue(stored.isBleeding)
+  assertEqual(body:getPhysiology().activeBleedingRate, 30)
+end)
+
+test("integrates clotting identically for one long or many short steps", function()
+  local function simulate(steps)
+    local body = human.getHumanBody({ seed = 2011 })
+    body:applyInjury(
+      "torso",
+      customInjury("torso laceration", {
+        severity = "severe",
+        category = "laceration",
+        isBleeding = true,
+        bleedingRate = 22,
+      })
+    )
+    for _ = 1, steps do
+      body:advanceTime(60 / steps, { allowDeath = false })
+    end
+    return body.physiology.bloodLossMl
+  end
+  local single = simulate(1)
+  local many = simulate(60)
+  assertTrue(math.abs(single - many) < 0.001, single .. " vs " .. many)
+  assertTrue(single < 22 * 60, "severe bleeding should slow down")
+end)
+
+test("lets subject support wear off", function()
+  local body = human.getHumanBody({ seed = 2012 })
+  body:applyInjury(
+    "torso",
+    customInjury("lung injury", {
+      severity = "critical",
+      category = "respiratory",
+      respiratoryImpact = 0.7,
+    })
+  )
+  local untreated = body:getPhysiology().oxygenSaturation
+  local oxygen = body:applyTreatment("oxygen", nil, { durationMinutes = 20 })
+  assertEqual(oxygen.durationMinutes, 20)
+  assertTrue(body:getPhysiology().oxygenSaturation > untreated)
+  body:advanceTime(19, { allowDeath = false })
+  assertTrue(body:getPhysiology().oxygenSaturation > untreated)
+  body:advanceTime(2, { allowDeath = false })
+  assertEqual(body:getPhysiology().oxygenSaturation, untreated)
+
+  body:applyTreatment("iv_fluids", nil, { amount = 800 })
+  assertEqual(body.support.volumeSupport, 800)
+  body:advanceTime(90, { allowDeath = false })
+  assertTrue(math.abs(body.support.volumeSupport - 400) < 1)
+  body:advanceTime(24 * 60, { allowDeath = false })
+  assertEqual(body.support.volumeSupport, 0)
+end)
+
+test("limits combined IV fluid support", function()
+  local body = human.getHumanBody({ seed = 2013 })
+  assertEqual(body:applyTreatment("iv_fluids", nil, { amount = 2500 }).amount, 2500)
+  local full = body:applyTreatment("iv_fluids")
+  assertFalse(full.applied)
+  assertEqual(full.reason, "volume support limit reached")
+end)
+
+test("reaches expectant triage when the subject stops breathing", function()
+  local body = human.getHumanBody({ seed = 2014 })
+  body:applyInjury(
+    "neck",
+    customInjury("traumatic airway swelling", {
+      severity = "critical",
+      category = "respiratory",
+      respiratoryImpact = 0.65,
+      airwayRisk = 0.9,
+    })
+  )
+  local triage = body:getTriageAssessment()
+  assertEqual(body:getPhysiology().respiratoryRate, 0)
+  assertFalse(triage.isBreathing)
+  assertEqual(triage.category, "expectant")
+  assertEqual(triage.color, "black")
+  local recommendations = body:getTreatmentRecommendations()
+  assertEqual(recommendations[1].treatment, "airway_positioning")
+  assertEqual(recommendations[1].reason, "Not breathing")
+
+  assertTrue(body:applyTreatment("airway_positioning").applied)
+  assertTrue(body:getPhysiology().respiratoryRate > 0)
+  assertEqual(body:getTriageAssessment().category, "immediate")
+end)
+
+test("dies after prolonged respiratory arrest", function()
+  local body = human.getHumanBody({ seed = 2015 })
+  body:applyInjury(
+    "neck",
+    customInjury("airway obstruction", {
+      severity = "critical",
+      category = "respiratory",
+      airwayRisk = 1,
+    })
+  )
+  local first = body:advanceTime(3)
+  assertFalse(first.died)
+  assertEqual(first.physiology.apneaMinutes, 3)
+  local second = body:advanceTime(1)
+  assertTrue(second.died)
+  assertContains(body.causeOfDeath, "respiratory arrest")
+end)
+
+test("formats report numbers identically on every Lua runtime", function()
+  local body = human.getHumanBody({ seed = 2016 })
+  local detailed = body:getPrettyMedicalReport("Formatting")
+  assertContains(detailed, "HR: 72 bpm | BP: 118/76 | RR: 16 | SpO2: 98% | Pain: 0/10")
+  assertContains(detailed, "Blood loss: 0% | Active bleeding: 0 mL/min")
+  assertContains(detailed, "Elapsed: 0 min")
+  local compact = body:generateMedicalReport()
+  assertContains(compact, "VITALS   : HR 72 | BP 118/76 | RR 16 | SpO2 98% | Pain 0/10")
+
+  body:applyInjury(
+    "leftArm",
+    customInjury("arm wound", {
+      severity = "critical",
+      isBleeding = true,
+      bleedingRate = 50,
+    })
+  )
+  body:advanceTime(1.5, { allowDeath = false })
+  assertContains(body:getPrettyMedicalReport("Formatting"), "Blood loss: 1.5%")
+end)
+
+test("caps history length and answers limited queries quickly", function()
+  local body = human.getHumanBody({ seed = 2017, historyLimit = 10 })
+  for _ = 1, 50 do
+    body:advanceTime(1, { allowDeath = false })
+  end
+  local history = body:getHistory()
+  assertEqual(#history, 10)
+  assertEqual(history[10].id, 50)
+  assertEqual(history[1].id, 41)
+  local latest = body:getHistory({ limit = 3 })
+  assertEqual(#latest, 3)
+  assertEqual(latest[1].id, 48)
+  assertEqual(latest[3].id, 50)
+  assertEqual(#body:getHistory({ sinceMinutes = 48 }), 3)
+
+  local restored = human.restoreHumanBody(body:toTable())
+  assertEqual(restored.historyLimit, 10)
+  assertEqual(#restored:getHistory(), 10)
+  local smaller = human.restoreHumanBody(body:toTable(), { historyLimit = 4 })
+  assertEqual(#smaller:getHistory(), 4)
+
+  local unlimited = human.getHumanBody({ seed = 2018, historyLimit = false })
+  for _ = 1, 1100 do
+    unlimited:advanceTime(1, { allowDeath = false })
+  end
+  assertEqual(#unlimited:getHistory(), 1100)
+  assertEqual(human.getHumanBody({ seed = 2019 }).historyLimit, 1000)
+  assertError(function()
+    human.getHumanBody({ historyLimit = 0 })
+  end, "historyLimit")
+end)
+
+test("rejects NaN and infinite random inputs", function()
+  assertError(function()
+    human.randomBoolean(0 / 0)
+  end, "between 0 and 1")
+  assertError(function()
+    human.newRandom(0 / 0)
+  end, "finite")
+  assertError(function()
+    human.newRandom(math.huge)
+  end, "finite")
+  assertError(function()
+    human.generateInjury("arm", {
+      rng = function()
+        return 0 / 0
+      end,
+    })
+  end, "[0, 1)")
+end)
+
+test("loads 3.0 snapshots with legacy support data", function()
+  local body = human.getHumanBody({ seed = 2020 })
+  local snapshot = body:toTable()
+  snapshot.version = "3.0.0"
+  snapshot.historyLimit = nil
+  snapshot.support = {
+    oxygenSupport = 8,
+    painRelief = 0,
+    volumeSupport = 750,
+    airwayRecovery = 0,
+    treatments = {
+      { id = "oxygen", timeMinutes = 0 },
+      { id = "iv_fluids", timeMinutes = 0 },
+    },
+  }
+  local restored = human.restoreHumanBody(snapshot)
+  assertEqual(restored.historyLimit, 1000)
+  assertEqual(restored.support.volumeSupport, 750)
+  assertEqual(restored.support.oxygenSupport, 8)
+  restored:advanceTime(61, { allowDeath = false })
+  assertEqual(restored.support.oxygenSupport, 0)
 end)
 
 local passed = 0
