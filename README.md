@@ -1,16 +1,83 @@
-# 🩸 Human Body Injury Generator
+<p align="center">
+  <img src="assets/logo.webp" alt="Human Body Injury Generator: deterministic Lua trauma engine for game agents" width="860">
+</p>
 
-> A deterministic, dependency-free Lua trauma simulation engine for game agents.
+<p align="center">
+  <img src="https://img.shields.io/badge/version-3.1.0-F00E0E" alt="Version 3.1.0">
+  <img src="https://img.shields.io/badge/Lua-5.1%2B-2C2D72?logo=lua&logoColor=white" alt="Lua 5.1 or newer">
+  <img src="https://img.shields.io/badge/dependencies-none-22C55E" alt="No dependencies">
+  <img src="https://img.shields.io/badge/tests-72%20passing-22C55E" alt="72 tests passing">
+</p>
 
-Human Body Injury Generator v3 goes far beyond choosing a random wound. It models
-mechanism-driven trauma, protection, bleeding, physiology, deterioration,
-treatment, triage, functional impairment, prognosis, reporting, and persistent
-event history while preserving the straightforward v2 API.
+<p align="center">
+  <b>🩸 A deterministic, dependency-free Lua trauma simulation engine for game agents.</b>
+</p>
+
+Human Body Injury Generator goes far beyond choosing a random wound. It models
+mechanism-driven trauma, protection, bleeding and clotting, physiology,
+deterioration, treatment, triage, functional impairment, prognosis, reporting, and
+persistent event history, while keeping the straightforward v2 API.
 
 > [!IMPORTANT]
-> This library is designed exclusively for games, stories, training software, and
+> ⚠️ This library is designed only for games, stories, training software, and
 > fictional simulations. Its coefficients and outcomes are gameplay abstractions,
 > not medical predictions. Never use it for diagnosis or real-world treatment.
+
+## 🎬 Demo: Vehicle Unit Alpha
+
+<p align="center">
+  <img src="assets/demo/collision-preview.gif" alt="A seeded vehicle collision reduces a game agent's movement, aim and stamina, and treatment restores walking." width="816">
+</p>
+
+A seeded vehicle collision leaves a game agent unable to walk. Ten game minutes
+later, a splint and a pressure bandage bring walking back, but the agent still
+cannot sprint.
+
+| Stage | Minute | Movement | Aim | Stamina | Walk | Sprint | Triage |
+| --- | ---: | ---: | ---: | ---: | :---: | :---: | --- |
+| 🟢 Baseline | 0 | 1.00× | 1.00× | 0.98× | ✅ | ✅ | Minor |
+| 💥 Impact | 0 | 0.41× | 0.89× | 0.58× | ❌ | ❌ | Delayed |
+| ⏱️ Elapsed | 10 | 0.41× | 0.89× | 0.57× | ❌ | ❌ | Delayed |
+| 🩹 Treated | 10 | 0.59× | 0.91× | 0.65× | ✅ | ❌ | Minor |
+| 💾 Restored | 10 | 0.59× | 0.91× | 0.65× | ✅ | ❌ | Minor |
+
+- 🕹️ [Download the interactive replay](assets/demo/collision-replay.html) and open
+  it in a browser. It works offline: pick any of the five stages, use the arrow
+  keys, or press Play.
+- 🧾 Reproduce every number with
+  [`example_collision_replay.lua`](example_collision_replay.lua).
+
+> [!NOTE]
+> 🎞️ The animation and replay were recorded with version 3.0.0. In 3.1 the head
+> contusion clots, so blood loss after ten minutes is 46 mL rather than 60 mL, and
+> treated stamina is 0.65× rather than 0.64×. A restored agent now also matches
+> the treated agent exactly, which the replay notes as a 3.0 limitation. The X-rays
+> are illustrative artwork, and every figure is a fictional gameplay value.
+
+## 📑 Contents
+
+- [✨ Highlights](#-highlights)
+- [🆕 What's new in 3.1](#-whats-new-in-31)
+- [🚀 Quick start](#-quick-start)
+- [🧪 Examples](#-examples)
+- [🧠 How the engine is organized](#-how-the-engine-is-organized)
+- [🧍 Anatomy profiles](#-anatomy-profiles)
+- [🎯 Injury generation](#-injury-generation)
+- [💥 Mechanism-driven trauma](#-mechanism-driven-trauma)
+- [🦺 Protection and armor](#-protection-and-armor)
+- [💓 Physiology and deterioration](#-physiology-and-deterioration)
+- [🧰 Treatment and stabilization](#-treatment-and-stabilization)
+- [🚦 Triage, function, and game-agent effects](#-triage-function-and-game-agent-effects)
+- [🔎 Queries and prognosis](#-queries-and-prognosis)
+- [🧩 Custom injuries and catalogs](#-custom-injuries-and-catalogs)
+- [📋 Reports and summaries](#-reports-and-summaries)
+- [🕒 Trauma events and timeline](#-trauma-events-and-timeline)
+- [💾 Saving and restoring](#-saving-and-restoring)
+- [💚 Healing and lifecycle](#-healing-and-lifecycle)
+- [📖 API reference](#-api-reference)
+- [✅ Tests and formatting](#-tests-and-formatting)
+- [📚 Simulation design references](#-simulation-design-references)
+- [🔄 Upgrading](#-upgrading)
 
 ## ✨ Highlights
 
@@ -21,14 +88,37 @@ event history while preserving the straightforward v2 API.
   fall, collision, burn, electrical, and chemical.
 - 🛡️ Per-body-part protection with mechanism-specific mitigation.
 - ❤️ Live simulated vitals, blood loss, consciousness, pain, and function.
-- ⏱️ Time-based bleeding, physiological deterioration, and delayed death.
-- 🧰 13 treatments with applicability rules and prioritized recommendations.
-- 🚦 START-inspired game triage with green, yellow, red, and black categories.
+- 🩸 Time-based bleeding with natural clotting for minor wounds.
+- ⏱️ Physiological deterioration, respiratory arrest, and delayed death.
+- 🧰 13 treatments with applicability rules, durations, and escalating
+  recommendations.
+- 🚦 START-inspired triage with green, yellow, red, and black categories.
 - 🎮 Ready-to-use movement, aim, stamina, perception, and combat modifiers.
-- 🔎 Structured queries, prognosis, trauma events, and a filterable timeline.
-- 💾 Plain-table snapshots that preserve the complete simulation state.
-- 📋 Detailed and compact fixed-width reports for terminals and game consoles.
-- ✅ 53 framework-free tests verified across multiple Lua runtimes.
+- 🔎 Structured queries, prognosis, trauma events, and a capped, filterable
+  timeline.
+- 💾 Plain-table snapshots that restore the complete simulation state exactly.
+- 📋 Detailed and compact fixed-width reports that look the same on every Lua
+  runtime.
+- ✅ 72 framework-free tests, run on Lua 5.1 and Lua 5.3.
+
+## 🆕 What's new in 3.1
+
+Version 3.1 fixes simulation defects found in 3.0. See
+[CHANGELOG.md](CHANGELOG.md) for the full list.
+
+| | Fix |
+| --- | --- |
+| 🩹 | A later, weaker treatment no longer removes an injury's stabilized state. |
+| 💾 | Snapshots now keep treatment effects, so restored vitals match exactly. |
+| 🪦 | Deceased subjects have no vitals, function, care plan, or movement. |
+| 🩸 | Minor and moderate bleeding clots over time instead of being fatal. |
+| 🧰 | Repeating a treatment on the same injury has no extra effect. |
+| ⏳ | Oxygen, airway support, analgesia, and IV fluids now wear off. |
+| 🔢 | Reports print `HR: 72`, not `HR: 72.0`, on Lua 5.3 and newer. |
+| 🕒 | History is capped at 1,000 entries and limited queries are fast. |
+| 🚦 | The black "expectant" triage category is reachable when breathing stops. |
+| 🎯 | Recommendations escalate, never suggest impossible care, and keep tourniquets on limbs. |
+| 🎬 | An animated demo, an interactive replay, and section artwork. |
 
 ## 🚀 Quick start
 
@@ -60,45 +150,46 @@ print(agent:getPrettyMedicalReport("Agent 47", {
 }))
 ```
 
-The library uses only Lua's standard library and supports Lua 5.1-compatible
-syntax. Copy the `lib` directory into a project and require the generator module.
+📦 The library uses only Lua's standard library and Lua 5.1-compatible syntax.
+Copy the `lib` directory into a project and require the generator module.
 
-## 🧪 Professional examples
+## 🧪 Examples
 
 Run any example from the repository root:
 
 | Example | Demonstrates |
 | --- | --- |
-| `example_basic_injury_report.lua` | Seeded generation and reporting. |
-| `example_mechanism_driven_trauma.lua` | Collision and protection. |
-| `example_treatment_and_stabilization.lua` | Treatment and stabilization. |
-| `example_game_agent_integration.lua` | AI state and modifiers. |
-| `example_persistence_and_replay.lua` | Save and timeline restoration. |
-
-For example:
+| 📋 `example_basic_injury_report.lua` | Seeded generation and reporting. |
+| 🚗 `example_mechanism_driven_trauma.lua` | Collision and protection. |
+| 🩹 `example_treatment_and_stabilization.lua` | Treatment and stabilization. |
+| 🤖 `example_game_agent_integration.lua` | AI state and modifiers. |
+| 💾 `example_persistence_and_replay.lua` | Save and timeline restoration. |
+| 🎬 `example_collision_replay.lua` | The Vehicle Unit Alpha demo, with a restore check. |
 
 ```sh
-lua example_mechanism_driven_trauma.lua
+lua example_treatment_and_stabilization.lua
 ```
 
-Every example uses a fixed seed so its output is reproducible.
+Every example uses a fixed seed, so its output is reproducible.
 
 ## 🧠 How the engine is organized
 
-The project separates its large data sets from simulation logic:
+The project keeps its large data sets apart from the simulation logic:
 
 | Module | Responsibility |
 | --- | --- |
-| `lib/humanBodyInjuryGenerator.lua` | Core simulation and public API. |
-| `lib/humanBodyInjuryCatalog.lua` | Anatomical injury templates. |
-| `lib/humanBodyMedicalData.lua` | Gameplay medical data. |
+| ⚙️ `lib/humanBodyInjuryGenerator.lua` | Core simulation and public API. |
+| 🗂️ `lib/humanBodyInjuryCatalog.lua` | Body profiles and anatomical injury templates. |
+| 🩺 `lib/humanBodyMedicalData.lua` | Gameplay medical data: severities, mechanisms, treatments, clotting. |
 
-No module changes Lua's global random state. Each body owns an independent random
-generator unless a custom source is supplied.
+🎲 No module changes Lua's global random state. Each body owns an independent
+random generator unless a custom source is supplied.
 
 ## 🧍 Anatomy profiles
 
-The default `classic` profile retains the original nine parts:
+![Anatomy profiles: nine classic parts, fourteen extended, or a custom set.](assets/banners/01-anatomy.webp)
+
+The default `classic` profile keeps the original nine parts:
 
 ```lua
 local body = injuryGenerator.getHumanBody()
@@ -118,16 +209,17 @@ local creature = injuryGenerator.getHumanBody({
 })
 ```
 
-### Construction options
+### ⚙️ Construction options
 
 | Option | Description |
 | --- | --- |
-| `profile` | `"classic"` by default or `"extended"`. |
+| `profile` | `"classic"` by default, or `"extended"`. |
 | `bodyParts` | Custom ordered array of supported body-part names. |
 | `injuryChance` | Default per-part generation probability from `0` to `1`. |
-| `seed` | Numeric seed owned by this body. |
+| `seed` | Finite numeric seed owned by this body. |
 | `rng` | Custom random function or object with a `random` method. |
 | `physiology` | Optional baseline vital values and blood volume. |
+| `historyLimit` | Most timeline entries kept. `1000` by default; `false` keeps all. |
 | `onInjury` | Called when an injury is recorded. |
 | `onDeath` | Called when the subject changes from alive to dead. |
 | `onHeal` | Called when an injury is removed. |
@@ -163,7 +255,7 @@ local candidate = injuryGenerator.generateInjury("head", {
 local another = body.body.leftArm:injure({ severity = "minor" })
 ```
 
-### Generation options
+### 🎛️ Generation options
 
 | Option | Description |
 | --- | --- |
@@ -179,7 +271,9 @@ local another = body.body.leftArm:injure({ severity = "minor" })
 | `rng` | Per-operation random-source override. |
 | `catalog` | Custom weighted template array for this operation. |
 
-Every generated record includes the original compatibility flags plus richer data:
+### 🧾 Injury records
+
+Every record includes the original compatibility flags plus richer data:
 
 ```lua
 record.id
@@ -190,14 +284,14 @@ record.severity
 record.category
 record.mechanism
 record.isFatal
-record.isBleeding
+record.isBleeding           -- becomes false when the bleeding stops
 record.isShellshocked
-record.isShellShocked -- compatibility alias
+record.isShellShocked       -- compatibility alias
 record.isInPain
 record.painScore
-record.bleedingRate
-record.bleedingType
-record.bleedingControl
+record.bleedingRate         -- initial rate in mL per minute
+record.bleedingType         -- "external", "vascular", "internal", or "none"
+record.bleedingControl      -- 0 to 1, from treatment
 record.functionLoss
 record.consciousnessImpact
 record.respiratoryImpact
@@ -209,10 +303,23 @@ record.isStabilized
 record.treatments
 ```
 
+Treatment and trauma add these optional fields when they apply:
+
+```lua
+record.painRelief            -- negative after a painful tourniquet
+record.respiratoryRecovery
+record.airwayRecovery
+record.traumaIntensity
+record.protectionMitigation
+record.hemostasisHalfLifeMinutes -- per-injury clotting override
+```
+
 ## 💥 Mechanism-driven trauma
 
-`applyTrauma` creates a coherent event rather than independently checking every
-body part:
+![Trauma and protection: eleven mechanisms with protection for each body part.](assets/banners/02-trauma.webp)
+
+`applyTrauma` creates one coherent event rather than checking every body part
+independently:
 
 ```lua
 local event = body:applyTrauma({
@@ -224,12 +331,12 @@ local event = body:applyTrauma({
 })
 ```
 
-Intensity ranges from `0` to `1`. It influences severity while the mechanism
+🎚️ Intensity ranges from `0` to `1` and influences severity, while the mechanism
 changes anatomical and injury-category weights. The returned event contains its
 stable ID, time, mechanism, requested count, recorded injuries, and prevented
 impacts.
 
-Supported mechanism IDs are:
+Supported mechanism IDs:
 
 ```text
 blunt  penetrating  ballistic  sharp  blast  crush
@@ -242,7 +349,7 @@ Inspect their labels, descriptions, and weighting data programmatically:
 local mechanisms = injuryGenerator.getTraumaMechanisms()
 ```
 
-## 🛡️ Protection and armor
+## 🦺 Protection and armor
 
 Protection is a mitigation ratio from `0` to `1` for a body part:
 
@@ -256,19 +363,21 @@ body:setProtection("head", {
 local helmet = body:getProtection("head")
 ```
 
-The greater of `all` and the exact mechanism value is applied. Very low effective
-intensity prevents an impact entirely; otherwise the reduced intensity influences
-the generated severity. Protection state is included in snapshots.
+The greater of `all` and the exact mechanism value applies. Very low effective
+intensity prevents an impact entirely; otherwise the reduced intensity lowers the
+generated severity. Protection is saved in snapshots.
 
-## ❤️ Physiology and deterioration
+## 💓 Physiology and deterioration
+
+![Physiology: track vitals and blood loss over time.](assets/banners/03-physiology.webp)
 
 Each agent tracks baseline and current gameplay physiology:
 
-- blood volume, accumulated loss, deficit, and active bleeding rate;
-- heart rate and systolic/diastolic pressure;
-- respiratory rate and oxygen saturation;
-- temperature, pain score, shock index, and condition status;
-- AVPU-style consciousness: `alert`, `voice`, `pain`, or `unresponsive`.
+- 🩸 blood volume, accumulated loss, deficit, and active bleeding rate;
+- 💓 heart rate and systolic/diastolic pressure;
+- 🫁 respiratory rate, oxygen saturation, and respiratory arrest;
+- 🌡️ temperature, pain score, shock index, and condition status;
+- 🧠 AVPU-style consciousness: `alert`, `voice`, `pain`, or `unresponsive`.
 
 ```lua
 local vitals = body:getPhysiology()
@@ -276,6 +385,7 @@ print(vitals.heartRate)
 print(vitals.systolicPressure, vitals.diastolicPressure)
 print(vitals.oxygenSaturation)
 print(vitals.bloodLossPercent)
+print(vitals.respiratoryArrest, vitals.apneaMinutes)
 ```
 
 Advance the simulation in minutes:
@@ -286,11 +396,63 @@ local progress = body:advanceTime(10, {
 })
 
 print(progress.bloodLossMl, progress.died)
+print(#progress.bleedingStopped) -- injury IDs whose bleeding stopped
 ```
 
-Active wounds lose blood according to their rate and treatment control. The engine
-then recalculates vitals, consciousness, function, and condition. At extreme
-gameplay thresholds, untreated physiological deterioration can become fatal.
+After each step the engine recalculates vitals, consciousness, function, and
+condition. Blood loss is integrated exactly, so one 60-minute step gives the same
+result as sixty 1-minute steps.
+
+### 🩸 Bleeding and natural clotting
+
+Bleeding that can clot slows down exponentially from the moment of injury. The
+table shows the half-life of untreated bleeding; a dash means it never stops
+without treatment.
+
+| Bleeding type | Minor | Moderate | Severe | Critical |
+| --- | --- | --- | --- | --- |
+| External | 3 min | 12 min | 120 min | — |
+| Vascular | 5 min | 30 min | — | — |
+| Internal | 10 min | 60 min | — | — |
+
+External bleeding with a `custom` or unspecified severity clots with a 10-minute
+half-life. Treatment control multiplies on top of clotting. When a time step
+leaves a wound bleeding less than `0.1` mL per minute, its `isBleeding` flag turns
+`false` and a `hemostasis` event is added to the timeline.
+
+Override clotting for one injury with `hemostasisHalfLifeMinutes`, using a number
+of minutes or `false` to stop it from clotting:
+
+```lua
+body:applyInjury("torso", {
+  name = "cursed wound",
+  severity = "moderate",
+  isBleeding = true,
+  hemostasisHalfLifeMinutes = false
+})
+```
+
+### 💀 Deterioration and death
+
+At extreme gameplay thresholds, `advanceTime` marks the subject dead unless
+`allowDeath = false` is passed:
+
+| Cause | Threshold |
+| --- | --- |
+| 🩸 Blood loss | 50% of baseline blood volume lost. |
+| 🫁 Oxygen deprivation | Oxygen saturation at or below 50%. |
+| 😮‍💨 Respiratory arrest | 4 minutes without breathing. |
+| 📉 Shock | Systolic pressure at or below 35 with 35% blood loss. |
+
+🫁 Breathing stops when the effective airway risk reaches `0.85`, such as from
+traumatic airway swelling, or when total respiratory impact reaches `1.3`. The
+respiratory rate drops to `0`, supplemental oxygen stops helping, and triage
+becomes black **expectant** until treatment such as `airway_positioning` restores
+breathing.
+
+🪦 A deceased subject has no vital signs: heart rate, blood pressure, respiratory
+rate, oxygen saturation, pain, active bleeding, and all function report `0`. Dead
+bodies no longer lose blood.
 
 Baseline values can be customized for different species or agent classes:
 
@@ -310,7 +472,9 @@ local body = injuryGenerator.getHumanBody({
 
 ## 🧰 Treatment and stabilization
 
-Injury treatments require a target injury ID, body part, or predicate:
+![Triage and treatment: reassess the agent after treatment.](assets/banners/04-triage.webp)
+
+Injury treatments need a target injury ID, body part, or predicate:
 
 ```lua
 body:applyTreatment("tourniquet", injury.id)
@@ -320,33 +484,56 @@ body:applyTreatment("burn_dressing", function(candidate)
 end)
 ```
 
-Subject-level support takes no target:
+Subject-level support takes no target and lasts for a limited time:
 
 ```lua
 body:applyTreatment("oxygen")
 body:applyTreatment("airway_positioning")
-body:applyTreatment("analgesia")
+body:applyTreatment("analgesia", nil, { durationMinutes = 120 })
 body:applyTreatment("iv_fluids", nil, { amount = 750 })
 ```
 
 | Treatment ID | Scope | Gameplay effect |
 | --- | --- | --- |
-| `direct_pressure` | Injury | Reduces suitable external bleeding. |
-| `pressure_bandage` | Injury | Sustains external hemorrhage control. |
-| `wound_packing` | Injury | Strong control for a deep external wound. |
-| `tourniquet` | Injury | Near-total control of extremity bleeding. |
-| `surgical_control` | Injury | Controls simulated internal bleeding. |
-| `splint` | Injury | Improves musculoskeletal function. |
-| `chest_seal` | Injury | Reduces penetrating chest impact. |
-| `burn_dressing` | Injury | Reduces burn pain and infection risk. |
-| `decontamination` | Injury | Reduces simulated chemical-exposure effects. |
-| `airway_positioning` | Subject | Provides airway and oxygen support. |
-| `oxygen` | Subject | Raises simulated oxygen saturation. |
-| `analgesia` | Subject | Reduces total simulated pain. |
-| `iv_fluids` | Subject | Temporarily supports circulating volume. |
+| 🤲 `direct_pressure` | Injury | Reduces external bleeding. |
+| 🩹 `pressure_bandage` | Injury | Sustains external hemorrhage control. |
+| 🧻 `wound_packing` | Injury | Strong control for deep or junctional wounds. |
+| 🎗️ `tourniquet` | Injury | Near-total control of limb bleeding; adds 1 pain. |
+| 🏥 `surgical_control` | Injury | Controls simulated internal bleeding. |
+| 🦴 `splint` | Injury | Improves musculoskeletal function. |
+| 🫁 `chest_seal` | Injury | Reduces penetrating chest impact. |
+| 🔥 `burn_dressing` | Injury | Reduces burn pain and infection risk. |
+| 🧪 `decontamination` | Injury | Reduces simulated chemical-exposure effects. |
+| 😮‍💨 `airway_positioning` | Subject | Airway and oxygen support for 30 minutes. |
+| 💨 `oxygen` | Subject | Raises oxygen saturation for 60 minutes. |
+| 💊 `analgesia` | Subject | Reduces total pain for 240 minutes. |
+| 💧 `iv_fluids` | Subject | Volume support that halves every 90 minutes. |
 
-The engine rejects or reports non-applicable treatment attempts without changing
-the injury. Ask it for ordered, structured recommendations:
+📏 Treatment rules:
+
+- Each injury treatment takes effect once per injury. Different treatments still
+  combine, for example direct pressure followed by a pressure bandage.
+- Stabilization is never undone by a later treatment.
+- Tourniquets apply to arms, hands, legs, and feet. Shoulders are junctional, so
+  they need wound packing instead.
+- Pass `durationMinutes` to change how long oxygen, airway support, or analgesia
+  lasts. Repeating one of them starts a new period.
+- IV fluids from every dose combine to at most half the baseline blood volume.
+- Treating a dead subject requires `allowAfterDeath = true`.
+
+`applyTreatment` returns a result with `applied`, `targetIds`, and, when nothing
+was applied, a `reason`:
+
+| Reason | Meaning |
+| --- | --- |
+| `"target not found"` | No injury matched the target. |
+| `"treatment is not applicable"` | The treatment does not fit the matched injuries. |
+| `"already applied"` | Every suitable injury already received this treatment. |
+| `"volume support limit reached"` | IV fluid support is already at its limit. |
+| `"subject is dead"` | The subject is dead and `allowAfterDeath` was not set. |
+
+Ask for ordered, structured recommendations. Bleeding advice escalates as care is
+given, for example direct pressure, then a pressure bandage, then wound packing:
 
 ```lua
 for _, recommendation in ipairs(body:getTreatmentRecommendations()) do
@@ -359,7 +546,12 @@ for _, recommendation in ipairs(body:getTreatmentRecommendations()) do
 end
 ```
 
+Recommendations only list care that can still be applied, and a dead subject
+receives none.
+
 ## 🚦 Triage, function, and game-agent effects
+
+![Gameplay effects: adjust movement, aim and stamina.](assets/banners/05-gameplay.webp)
 
 The triage result is structured for decision systems:
 
@@ -372,11 +564,11 @@ print(triage.hasPerfusion, triage.followsCommands)
 
 | Category | Color | Simulation meaning |
 | --- | --- | --- |
-| `minor` | Green | Walking and passes immediate checks. |
-| `delayed` | Yellow | Injured without immediate red criteria. |
-| `immediate` | Red | Respiratory, perfusion, or command-following concern. |
-| `expectant` | Black | Not breathing in the simulated assessment. |
-| `deceased` | Black | Agent is already marked dead. |
+| `minor` | 🟢 Green | Walking and passes immediate checks. |
+| `delayed` | 🟡 Yellow | Injured without immediate red criteria. |
+| `immediate` | 🔴 Red | Respiratory, perfusion, or command-following concern. |
+| `expectant` | ⚫ Black | Not breathing; reposition the airway. |
+| `deceased` | ⚫ Black | Agent is already marked dead. |
 
 Functional state is available directly:
 
@@ -400,6 +592,9 @@ if not effects.canFight then
 end
 ```
 
+🎮 Every multiplier is `0` for a dead subject, so the code above stops corpses
+from moving without extra checks.
+
 ## 🔎 Queries and prognosis
 
 Find a stable record by ID or filter the body without exposing internal tables:
@@ -414,12 +609,12 @@ local urgentBleeding = body:findInjuries({
 })
 ```
 
-Supported filters are `bodyPart`, `severity`, `category`, `mechanism`, `isBleeding`,
-`isFatal`, and `isStabilized`.
+Supported filters are `bodyPart`, `severity`, `category`, `mechanism`,
+`isBleeding`, `isFatal`, and `isStabilized`.
 
 `getPrognosis()` summarizes the current trend, triage category, longest recovery
-estimate, need for advanced care, and active bleeding, respiratory, or neurological
-threats:
+estimate, need for advanced care, and active bleeding, respiratory, or
+neurological threats:
 
 ```lua
 local prognosis = body:getPrognosis()
@@ -452,8 +647,8 @@ local injury = body:applyInjury("leftHand", {
 })
 ```
 
-Only `name` is required. Missing rich values are inferred from severity and name,
-which also makes v2 custom-injury code compatible.
+Only `name` is required. Missing values are inferred from severity and name,
+which also keeps v2 custom-injury code compatible.
 
 A custom generation catalog uses `name`, `severity`, and `weight`. The `fatal`,
 `bleeding`, `shellshocked`, and `pain` values may be Booleans or probabilities:
@@ -476,7 +671,7 @@ local customCatalog = {
 
 ## 📋 Reports and summaries
 
-The detailed report contains identity, life state, triage, totals, simulated vitals,
+The detailed report shows identity, life state, triage, totals, simulated vitals,
 function, an aligned injury table, and a narrative assessment:
 
 ```lua
@@ -490,8 +685,29 @@ print(body:getPrettyMedicalReport("Lt. John Doe", {
 }))
 ```
 
-Widths from 72 to 160 are supported. Output uses plain ASCII borders for reliable
-alignment in Windows terminals, IDE consoles, logs, and embedded engines.
+An excerpt of the output from `example_treatment_and_stabilization.lua`:
+
+```text
++============================================================================================================+
+|                                         MEDICAL ASSESSMENT REPORT                                          |
+|                                          TRAUMA SIMULATION RECORD                                          |
++============================================================================================================+
+| Subject      : Rescue Agent Bravo                                                                          |
+| Status       : ALIVE                                                                                       |
+| Priority     : URGENT                                                                                      |
+| Triage       : DELAYED / YELLOW                                                                            |
+| Profile      : EXTENDED (14 body parts)                                                                    |
++------------------------------------------------------------------------------------------------------------+
+| PHYSIOLOGY & FUNCTION                                                                                      |
+| HR: 83 bpm | BP: 117/75 | RR: 25 | SpO2: 85% | Pain: 7/10                                                  |
+| State: SERIOUS | AVPU: VOICE | Blood loss: 0.7% | Active bleeding: 2.4 mL/min                              |
+| Mobility: 7% | Dexterity: 39% | Overall function: 33% | Elapsed: 15 min                                    |
++------------------------------------------------------------------------------------------------------------+
+```
+
+📐 Widths from 72 to 160 are supported. Output uses plain ASCII borders for
+reliable alignment in Windows terminals, IDE consoles, logs, and embedded engines.
+Numbers are formatted the same way on every Lua runtime.
 
 Use the compact layout for smaller consoles:
 
@@ -502,7 +718,7 @@ print(body:generateMedicalReport({
 }))
 ```
 
-Programmatic systems should consume `getSummary()` instead of parsing text:
+Programmatic systems should read `getSummary()` instead of parsing text:
 
 ```lua
 local summary = body:getSummary()
@@ -515,36 +731,58 @@ print(summary.functionalStatus.mobility)
 
 ## 🕒 Trauma events and timeline
 
-The engine records injuries, trauma events, protection changes, treatments, time
-progression, healing, revival, and death:
+The engine records each change as a timeline entry:
+
+| Type | Recorded when |
+| --- | --- |
+| 🩹 `injury` | An injury is added. |
+| 💥 `trauma` | A trauma event is applied. |
+| 🛡️ `protection` | Protection changes. |
+| 🧰 `treatment` | A treatment is applied. |
+| ⏱️ `progress` | Simulated time advances. |
+| 🩸 `hemostasis` | A wound stops bleeding. |
+| ❤️‍🩹 `healing` | An injury is healed. |
+| 🧹 `clear_injuries` | Injuries are cleared. |
+| 🔁 `revive` | The subject is revived. |
+| 💀 `death` | The subject dies. |
 
 ```lua
 local allHistory = body:getHistory()
 local treatments = body:getHistory({ type = "treatment" })
 local latest = body:getHistory({ limit = 10 })
+local recent = body:getHistory({ sinceMinutes = 30 })
 local traumaEvents = body:getTraumaEvents()
 ```
 
 Each entry includes a stable event ID, simulation time, type, and structured
-details. This is useful for combat logs, replays, analytics, and AI memory.
+details, which suits combat logs, replays, analytics, and AI memory.
+
+🧺 To keep memory flat in long sessions, a body keeps the newest 1,000 entries by
+default. Set `historyLimit` to another positive integer, or to `false` to keep
+everything. Queries with `limit` read only the newest entries, so they stay fast
+however long the history is.
 
 ## 💾 Saving and restoring
 
-`toTable()` returns plain Lua data suitable for the serializer chosen by the host
-game:
+![Save and replay: restore the agent, timeline and random state.](assets/banners/06-replay.webp)
+
+`toTable()` returns plain Lua data for the serializer your game uses:
 
 ```lua
 local snapshot = body:toTable()
 local restored = injuryGenerator.restoreHumanBody(snapshot)
 ```
 
-The snapshot preserves anatomy, life state, injuries, IDs, advanced attributes,
-simulation clock, physiology, support, protection, trauma events, history, and the
-owned random-generator state. Restoration does not replay callbacks.
+The snapshot preserves anatomy, life state, injuries, IDs, treatment effects,
+simulation clock, physiology, active support, protection, trauma events, history,
+the history limit, and the owned random-generator state. A restored body reports
+the same vitals as the original. Restoration does not replay callbacks.
 
-Version 2 snapshots remain loadable; missing advanced fields receive v3 defaults.
+🔁 Version 2 and 3.0 snapshots remain loadable. Missing fields receive 3.1
+defaults, and IV fluids saved by 3.0 start wearing off from the saved time.
+Injury IDs decoded as floats, such as `3.0`, are stored as integers.
 
-## ❤️‍🩹 Healing and lifecycle
+## 💚 Healing and lifecycle
 
 ```lua
 body:healInjury("leftArm", injury.id)
@@ -555,10 +793,11 @@ body:revive(true)              -- optionally remove fatal records
 body:reset()                   -- clean injuries and simulation progress
 ```
 
-Healing a fatal record does not implicitly revive the agent. Life-state changes
-remain explicit so the host game's rules stay in control.
+Healing a fatal record does not revive the agent by itself. Life-state changes
+stay explicit, so the host game's rules remain in control.
 
-Callbacks connect the model to an event bus, ECS, behavior tree, or quest system:
+🔌 Callbacks connect the model to an event bus, ECS, behavior tree, or quest
+system:
 
 ```lua
 local body = injuryGenerator.getHumanBody({
@@ -573,9 +812,9 @@ local body = injuryGenerator.getHumanBody({
 
 Callback payloads are defensive copies.
 
-## 🧰 API reference
+## 📖 API reference
 
-### Module functions
+### 📦 Module functions
 
 - `getHumanBody(options)`
 - `restoreHumanBody(snapshot, options)`
@@ -593,7 +832,7 @@ Callback payloads are defensive copies.
 - `getRandomArmInjury`, `getRandomHandInjury`, `getRandomTorsoInjury`
 - `getRandomPelvisInjury`, `getRandomLegInjury`, `getRandomFootInjury`
 
-### Body methods
+### 🧍 Body methods
 
 - `causeInjury(bodyPart, options)`
 - `causeInjuries(options)`
@@ -624,8 +863,8 @@ Callback payloads are defensive copies.
 - `generateMedicalReport(options)`
 - `getPrettyMedicalReport(subject, options)`
 
-Both the original dot style and conventional colon style are accepted by body
-methods. Existing calls such as `body.causeInjuries()` remain valid.
+☝️ Body methods accept both the original dot style and the conventional colon
+style. Existing calls such as `body.causeInjuries()` remain valid.
 
 ## ✅ Tests and formatting
 
@@ -635,13 +874,13 @@ Run the dependency-free test suite:
 lua tests/run.lua
 ```
 
-If Node.js is available, Fengari provides another compatibility check:
+🟨 If Node.js is available, Fengari runs the same suite on Lua 5.3:
 
 ```sh
 npx --yes --package fengari-node-cli fengari tests/run.lua
 ```
 
-Check formatting with StyLua:
+🎨 Check formatting with StyLua:
 
 ```sh
 npx --yes @johnnymorganz/stylua-bin --check \
@@ -652,37 +891,55 @@ npx --yes @johnnymorganz/stylua-bin --check \
   example_*.lua
 ```
 
-The suite currently contains 53 tests and retains coverage for the complete v2
-surface alongside the new v3 systems.
+The suite contains 72 tests. It covers the complete v2 surface, the v3 systems,
+and a regression test for every 3.1 fix.
 
 ## 📚 Simulation design references
 
-The game-facing concepts and terminology were informed by authoritative public
-emergency-care material, while all numeric injury effects remain deliberately
-fictional and gameplay-calibrated:
+The game-facing concepts and terminology were informed by public emergency-care
+material, while every numeric effect remains deliberately fictional and tuned for
+gameplay:
 
-- [WHO Basic Emergency Care](https://www.who.int/teams/integrated-health-services/clinical-services-and-systems/emergency-and-critical-care/bec)
+- 🌍 [WHO Basic Emergency Care](https://www.who.int/teams/integrated-health-services/clinical-services-and-systems/emergency-and-critical-care/bec)
   informed the systematic breathing, circulation, and mental-status model.
-- [WHO Interagency Integrated Triage Tool](https://www.who.int/tools/triage)
+- 🚦 [WHO Interagency Integrated Triage Tool](https://www.who.int/tools/triage)
   informed the use of red, yellow, and green urgency categories.
-- [HHS CHEMM START adult triage](https://chemm.hhs.gov/startalgotext.htm)
+- ⭐ [HHS CHEMM START adult triage](https://chemm.hhs.gov/startalgotext.htm)
   informed the walking, breathing, perfusion, and command-following checks.
-- [MedlinePlus vital signs](https://medlineplus.gov/ency/article/002341.htm)
+- 💓 [MedlinePlus vital signs](https://medlineplus.gov/ency/article/002341.htm)
   informed the default healthy-adult baseline ranges.
-- [American College of Surgeons Stop the Bleed](https://www.stopthebleed.org/about/faq/)
-  informed the distinction between pressure, packing, and tourniquet gameplay
-  actions.
-- [WHO Guidelines for Essential Trauma Care](https://www.who.int/publications/i/item/guidelines-for-essential-trauma-care)
-  informed the library's emphasis on airway, breathing, shock, hemorrhage control,
-  and structured reassessment.
+- 🩸 [American College of Surgeons Stop the Bleed](https://www.stopthebleed.org/about/faq/)
+  informed the distinction between pressure, packing, and tourniquet actions.
+- 🏥 [WHO Guidelines for Essential Trauma Care](https://www.who.int/publications/i/item/guidelines-for-essential-trauma-care)
+  informed the emphasis on airway, breathing, shock, hemorrhage control, and
+  structured reassessment.
 
 These sources do not validate this library as a clinical tool. The implementation
-intentionally favors predictable, configurable game behavior over medical
-fidelity.
+favors predictable, configurable game behavior over medical fidelity.
 
-## 🔄 Upgrading from v2
+## 🔄 Upgrading
 
-Most v2 code requires no changes:
+### ⬆️ From 3.0 to 3.1
+
+The public API is unchanged, but these fixes change simulation results:
+
+- 🩸 Minor and moderate bleeding now clots. Set `hemostasisHalfLifeMinutes = false`
+  on an injury to keep the old constant bleeding.
+- ⏳ Oxygen, airway support, and analgesia expire, and IV fluids wear off.
+- 🧰 Applying the same treatment to the same injury again returns
+  `applied = false` with reason `"already applied"`.
+- 🎗️ Tourniquets no longer apply to shoulders.
+- 🪦 Dead subjects report zero vitals and function, get no recommendations, and
+  reject treatment unless `allowAfterDeath = true`.
+- 🫁 Airway risk of `0.85` or more stops breathing and can be fatal after 4
+  minutes.
+- 🕒 History keeps the newest 1,000 entries unless `historyLimit` is changed.
+- 📋 `getTreatmentRecommendations()` suggests IV fluids from the circulatory
+  deficit, which already accounts for fluids given.
+
+### ⬆️ From v2
+
+Most v2 code needs no changes:
 
 - all former module functions and body methods remain;
 - classic and extended body-part names are unchanged;
@@ -692,5 +949,4 @@ Most v2 code requires no changes:
 - old snapshots and minimal custom injuries are enriched automatically.
 
 The main visible change is that reports include triage and physiology by default.
-Set `includePhysiology = false` when the former compact information density is
-preferred.
+Set `includePhysiology = false` for the former compact information density.
