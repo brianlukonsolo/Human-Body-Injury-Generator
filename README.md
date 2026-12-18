@@ -2,6 +2,8 @@
   <img src="assets/logo.webp" alt="Human Body Injury Generator: deterministic Lua trauma engine for game agents" width="860">
 </p>
 
+<p align="center">🌐 <strong><a href="https://brianlukonsolo.github.io/Human-Body-Injury-Generator/">Open the live project page →</a></strong></p>
+
 <p align="center">
   <img src="https://img.shields.io/badge/version-3.1.0-F00E0E" alt="Version 3.1.0">
   <img src="https://img.shields.io/badge/Lua-5.1%2B-2C2D72?logo=lua&logoColor=white" alt="Lua 5.1 or newer">
@@ -950,3 +952,9 @@ Most v2 code needs no changes:
 
 The main visible change is that reports include triage and physiology by default.
 Set `includePhysiology = false` for the former compact information density.
+
+## GitHub Pages
+
+The public project page uses the same repository-name URL convention as Brian’s other projects: [https://brianlukonsolo.github.io/Human-Body-Injury-Generator/](https://brianlukonsolo.github.io/Human-Body-Injury-Generator/). Pages publishes from `main` → `/docs`, so commits pushed to `main` update the site automatically.
+
+The static landing page includes a browser replay of recorded fictional gameplay values. It does not execute Lua, provide clinical guidance, or connect to a backend. Run the Lua examples to reproduce engine output.
