@@ -25,6 +25,31 @@ persistent event history, while keeping the straightforward v2 API.
 > fictional simulations. Its coefficients and outcomes are gameplay abstractions,
 > not medical predictions. Never use it for diagnosis or real-world treatment.
 
+<!-- project-demo:start -->
+## 🎬 30-second recorded demo
+
+
+<!-- source-stats:start -->
+📏 **5,623 source lines of code** · **Languages:** Lua.
+
+<details>
+<summary>Exact source lines by language</summary>
+
+| Language | Source lines |
+| --- | ---: |
+| Lua | 5,623 |
+| **Total** | **5,623** |
+
+</details>
+
+<sub>First-party source + tests; scc 4.1.0; excludes blank/comment, vendor, generated, docs and data Counted 18 Dec 2026.</sub>
+<!-- source-stats:end -->
+
+<p align="center"><img src="docs/site/demo.gif" width="840" alt="Human Body Injury Generator — 30-second recorded demonstration"></p>
+
+30-second browser replay of recorded fictional gameplay states. The controls replay documented scenario values; Lua is not executed.
+<!-- project-demo:end -->
+
 ## 🎬 Demo: Vehicle Unit Alpha
 
 <p align="center">
